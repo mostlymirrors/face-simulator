@@ -39,8 +39,8 @@ const NUANCED = [...readFileSync(path.join(root, 'src/expression/emotions.nuance
   .filter((id) => id !== 'none');
 
 /** Reference sheets that are only shot on desktop, to keep the phone run short. */
-const DESKTOP_ONLY = new Set(['au', 'nuanced', 'nuanced250', 'emotionx']);
-const GROUPS = ['au', 'combo', 'emotionx', 'nuanced', 'nuanced250'];
+const DESKTOP_ONLY = new Set(['au', 'nuanced', 'nuanced250', 'emotionx', 'creature']);
+const GROUPS = ['au', 'combo', 'emotionx', 'nuanced', 'nuanced250', 'creature', 'creaturex'];
 
 /** Each shot: a name and the calls to make on window.__face (run after a reset). */
 const SHOTS = [
@@ -104,6 +104,26 @@ const SHOTS = [
   { name: 'blend-happiness-minus-left-smile', group: 'combo', steps: [['setEmotion', 'happiness', 1, 1], ['setParams', { AU12L: -1, AU6L: -0.8, AU4R: 0.8 }], ['focus', 'face']] },
   { name: 'blend-goblin-maniacal-250', group: 'combo', steps: [['setEmotion', 'neutral', 1, 2.5, 'maniacal-glee', 1], ['setParams', { noseSize: 0.8, noseHook: 0.7, earPointiness: 1, earSize: 0.6, skinHue: 80, jawWidth: -0.5, teethCrooked: 1, eyeSize: 0.4 }], ['setView', 'threeQuarter']] },
   { name: 'blend-fat-old-nauseated', group: 'combo', steps: [['setEmotion', 'neutral', 1, 1.6, 'nauseated', 1], ['setParams', { fat: 0.9, skinAge: 1, mouthWidth: 0.4 }], ['setView', 'front']] },
+  // Every humanoid archetype, three seeds each, plus humans; then creatures with expressions.
+  ...['human', 'goblin', 'ogre', 'elfin', 'grey', 'lizard', 'orc', 'cyclops', 'fiend', 'chaos'].flatMap((kind) =>
+    ['a1', 'b2', 'c3'].map((seed) => ({
+      name: `creature-${kind}-${seed}`,
+      group: 'creature',
+      steps: [['randomize', kind, `${kind}-${seed}`], ['setView', 'threeQuarter']],
+    })),
+  ),
+  ...['goblin', 'ogre', 'grey', 'lizard', 'orc', 'cyclops', 'fiend', 'chaos'].map((kind, i) => ({
+    name: `creaturex-${kind}-expression`,
+    group: 'creaturex',
+    steps: [['randomize', kind, `${kind}-x${i}`], ['randomExpression', `expr-${i}`], ['setView', i % 2 ? 'front' : 'threeQuarter']],
+  })),
+  { name: 'creaturex-orc-tusks-open-profile', group: 'creaturex', steps: [['randomize', 'orc', 'orc-a1'], ['setParams', { jawOpen: 1, tusks: 1 }], ['setView', 'profile']] },
+  { name: 'creaturex-orc-tusks-closeup', group: 'creaturex', steps: [['randomize', 'orc', 'orc-b2'], ['setParams', { tusks: 1 }], ['focus', 'mouth', 0.5, 0]] },
+  { name: 'creaturex-lizard-closeup', group: 'creaturex', steps: [['randomize', 'lizard', 'lizard-a1'], ['focus', 'eyes', 0.3, 0]] },
+  { name: 'creaturex-fiend-horns-profile', group: 'creaturex', steps: [['randomize', 'fiend', 'fiend-a1'], ['setParams', { horns: 1, hornCurl: 1 }], ['setView', 'profile']] },
+  { name: 'creaturex-crest-top', group: 'creaturex', steps: [['setParams', { crest: 1, scales: 1, skinHue: 100 }], ['setView', 'profile']] },
+  { name: 'creaturex-horns-straight-front', group: 'creaturex', steps: [['setParams', { horns: 0.7, hornCurl: 0, headScale: 0.6 }], ['setView', 'front']] },
+  { name: 'ui-randomizer-locks-open', steps: [['randomize', 'human', 'ui-1'], ['setView', 'front']], click: ['Locks'] },
   // Alive mode, advanced deterministically: a few seconds in, and at the next closed blink.
   { name: 'alive-7s-on-happiness', group: 'combo', steps: [['setEmotion', 'happiness', 0.6, 1], ['alive', 7], ['focus', 'face']] },
   { name: 'alive-mid-blink', group: 'combo', steps: [['alive', 1, true], ['focus', 'face']] },
@@ -162,7 +182,7 @@ const SHOTS = [
 
 function selectShots() {
   let shots = SHOTS;
-  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui|rig|combo|emotion|blend)-/.test(s.name));
+  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui|rig|combo|emotion|blend|random|creaturex)-/.test(s.name));
   const only = option('only');
   if (only) {
     const needles = only.split(',');
@@ -178,7 +198,7 @@ function selectViewports() {
 }
 
 async function contactSheet(browser, viewport, shots, suffix) {
-  const dense = suffix === '-au' || suffix.startsWith('-nuanced');
+  const dense = suffix === '-au' || suffix.startsWith('-nuanced') || suffix === '-creature';
   const columns = viewport.mobile ? 8 : dense ? 6 : 4;
   const thumb = viewport.mobile ? 206 : dense ? 320 : 480;
   const cells = shots
@@ -274,7 +294,7 @@ async function main() {
         // Optional UI interaction: toggle a panel folder open for the shot, then closed again.
         // `click` lists folder titles from the outside in, e.g. ['Identity', 'Nose'].
         const toggles = (shot.click ?? []).map((title) =>
-          page.locator('#panel .tp-fldv_t', { hasText: new RegExp(`^${title}$`) }).first(),
+          page.locator('#panel .tp-fldv_t', { hasText: new RegExp(`^${title}`) }).first(),
         );
         for (const toggle of toggles) {
           await toggle.click();
@@ -286,6 +306,44 @@ async function main() {
           await toggle.click();
           await page.waitForTimeout(350);
         }
+      }
+      // Share-link check: build a random creature with an expression and a manual edit,
+      // open its link in a fresh page, and require the two renders to be pixel-identical.
+      if (!option('only')) {
+        const clip = viewport.mobile ? { x: 0, y: 0, width: viewport.width, height: 430 } : { x: 0, y: 0, width: 1100, height: viewport.height };
+        const shareQuery = await page.evaluate(async () => {
+          const api = window.__face;
+          api.reset();
+          api.randomize('humanoid', 'share-check');
+          api.randomExpression('share-check');
+          api.setParams({ noseSize: 0.37, AU4L: 0.5 });
+          api.setView('threeQuarter');
+          await api.settle();
+          return api.shareQuery();
+        });
+        const original = await page.screenshot({ path: path.join(outDir, viewport.name, 'share-original.png'), clip });
+        const reloaded = await context.newPage();
+        reloaded.on('pageerror', (error) => {
+          errorCount++;
+          log.push(`[${viewport.name}] share page error: ${error.message}`);
+        });
+        await reloaded.goto(`${baseUrl}?${shareQuery}&snap=1${q ? `&q=${q}` : ''}`);
+        await reloaded.waitForFunction(() => window.__face?.ready === true, null, { timeout: 60_000 });
+        await reloaded.evaluate(async () => {
+          window.__face.setView('threeQuarter');
+          await window.__face.settle();
+        });
+        const copy = await reloaded.screenshot({ path: path.join(outDir, viewport.name, 'share-reloaded.png'), clip });
+        const roundTrip = await reloaded.evaluate(() => window.__face.shareQuery());
+        await reloaded.close();
+        if (roundTrip !== shareQuery) {
+          errorCount++;
+          log.push(`[${viewport.name}] SHARE LINK CHANGED ON RELOAD:\n  sent ${shareQuery}\n  got  ${roundTrip}`);
+        }
+        if (!original.equals(copy)) {
+          errorCount++;
+          log.push(`[${viewport.name}] SHARE LINK MISMATCH: share-original.png and share-reloaded.png differ (${shareQuery})`);
+        } else log.push(`[${viewport.name}] share link reproduced the face exactly: ?${shareQuery}`);
       }
       await context.close();
       const general = shots.filter((s) => !s.group);

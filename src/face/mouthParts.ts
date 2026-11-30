@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Mouth interior meshes: teeth, gums, palate (static, on the skull) and lower teeth, gums,
  * mouth floor and tongue (riding the jaw). Positions come from mouthLayout.ts.
  *
@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MouthInfo } from './headGeometry';
 import { smoothstep, type Vec3 } from './headShape';
+import { extrasMaterial, tuskGeometry } from './extras';
 import type { TeethShape } from './identity';
 import { SKIN_MARGIN, clearanceAt, layoutMouth, type ArchLayout, type MouthLayout } from './mouthLayout';
 import type { RigPose } from './pose';
@@ -115,7 +116,10 @@ export class MouthRig {
     this.group.add(this.jawGroup);
   }
 
-  rebuild(info: MouthInfo, hinge: Vec3, shape: TeethShape): MouthLayout {
+  private tuskMaterial = extrasMaterial();
+
+  /** Tusk size is 0..1; 0 means none. */
+  rebuild(info: MouthInfo, hinge: Vec3, shape: TeethShape, tusks = 0): MouthLayout {
     for (const parent of [this.group, this.jawGroup]) {
       for (const child of [...parent.children]) {
         if (child === this.jawGroup) continue;
@@ -142,6 +146,22 @@ export class MouthRig {
     add(this.jawGroup, archTeeth(layout.lower, false), this.toothMaterial, true);
     add(this.jawGroup, gumGeometry(layout.lower, false), this.gumMaterial, true);
     add(this.jawGroup, bagGeometry(layout, info, false), this.bagMaterial, true);
+
+    // Tusks grow from the lower jaw beside the canines and curve up outside the upper lip.
+    if (tusks > 0.02) {
+      const line = layout.lower.gumLine;
+      for (const side of [1, -1]) {
+        // Rooted beside the lower canines so they come out between the lips, not the cheeks.
+        const targetX = side * layout.halfWidth * 0.5;
+        const root = line.reduce((best, p) => (Math.abs(p[0] - targetX) < Math.abs(best[0] - targetX) ? p : best));
+        const tip: Vec3 = [
+          side * (layout.halfWidth * 0.6 + 0.03),
+          info.center[1] + 0.08 + 0.26 * tusks,
+          info.center[2] + 0.07,
+        ];
+        add(this.jawGroup, tuskGeometry([root[0], root[1] - 0.02, root[2]], tip, tusks), this.tuskMaterial, true);
+      }
+    }
 
     // Tongue: a flattened ellipsoid lying behind the lower front teeth.
     const tongueGeometry = new THREE.SphereGeometry(1, 28, 18);

@@ -74,7 +74,9 @@ export class HeadCamera {
   setFrame(bounds: { minY: number; maxY: number; halfWidth: number }): void {
     this.frameBox = {
       centerY: (bounds.minY + bounds.maxY) / 2,
-      halfHeight: (bounds.maxY - bounds.minY) / 2,
+      // A little headroom: in 3/4 and profile views perspective pushes the near edge of the
+      // neck lower on screen than a straight-on measurement suggests.
+      halfHeight: (bounds.maxY - bounds.minY) / 2 + 0.14,
       // Profile and 3/4 views need about as much room as the front view.
       halfWidth: Math.max(bounds.halfWidth, 1.0),
     };

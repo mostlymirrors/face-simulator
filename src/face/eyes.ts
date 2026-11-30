@@ -50,7 +50,7 @@ const textureCache = new Map<string, THREE.CanvasTexture>();
  * the canvas moves outward across iris and sclera to the back of the eye.
  */
 function eyeTexture(shape: EyeShape): THREE.CanvasTexture {
-  const key = `${shape.irisAngle.toFixed(3)}|${shape.pupilAngle.toFixed(3)}|${Math.round(shape.irisHue)}`;
+  const key = `${shape.irisAngle.toFixed(3)}|${shape.pupilAngle.toFixed(3)}|${Math.round(shape.irisHue)}|${shape.pupilSlit.toFixed(2)}`;
   const cached = textureCache.get(key);
   if (cached) return cached;
   // Keep the cache small while a slider is being dragged.
@@ -123,7 +123,17 @@ function eyeTexture(shape: EyeShape): THREE.CanvasTexture {
   ctx.fillStyle = limbus;
   ctx.fillRect(0, iris * 0.9, W, iris * 0.18);
   ctx.fillStyle = '#040404';
-  ctx.fillRect(0, 0, W, pupil);
+  if (shape.pupilSlit <= 0) ctx.fillRect(0, 0, W, pupil);
+  else {
+    // Slit pupil: in this polar layout each column is a direction around the eye, and the
+    // columns at u = 0.25 and 0.75 point straight up and down.
+    for (let x = 0; x < W; x++) {
+      const vertical = Math.abs(Math.sin((x / W) * Math.PI * 2));
+      const stretch = 0.16 + 2.1 * Math.pow(vertical, 2.2);
+      const radius = pupil * (1 - shape.pupilSlit + shape.pupilSlit * stretch);
+      ctx.fillRect(x, 0, 1, Math.min(iris * 0.94, radius));
+    }
+  }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;

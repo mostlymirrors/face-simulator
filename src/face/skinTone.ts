@@ -62,7 +62,7 @@ export interface SkinPalette {
   lid: Vec3;
 }
 
-export function skinPalette(tone: number, hueDegrees: number, ruddiness: number): SkinPalette {
+export function skinPalette(tone: number, hueDegrees: number, ruddiness: number, greyness = 0): SkinPalette {
   const t = Math.min(1, Math.max(0, tone)) * (TONES.length - 1);
   const i = Math.min(TONES.length - 2, Math.floor(t));
   const base = mix(TONES[i], TONES[i + 1], t - i);
@@ -71,7 +71,14 @@ export function skinPalette(tone: number, hueDegrees: number, ruddiness: number)
   const ear = mix(base, blush, 0.5);
   const finish = (c: Vec3): Vec3 => {
     const rotated = rotateHue(c, hueDegrees);
-    return [srgbToLinear(rotated[0]), srgbToLinear(rotated[1]), srgbToLinear(rotated[2])];
+    // Greyness drains the colour towards its own brightness.
+    const lum = 0.3 * rotated[0] + 0.59 * rotated[1] + 0.11 * rotated[2];
+    const g = Math.min(1, Math.max(0, greyness));
+    return [
+      srgbToLinear(rotated[0] + (lum - rotated[0]) * g),
+      srgbToLinear(rotated[1] + (lum - rotated[1]) * g),
+      srgbToLinear(rotated[2] + (lum - rotated[2]) * g),
+    ];
   };
   return {
     base: finish(base),

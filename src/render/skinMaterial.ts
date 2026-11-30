@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Skin: a physical material with sheen and vertex-colour pigment, plus dynamic wrinkles.
  *
  * Wrinkles reuse three.js's bump-mapping path: the stock height lookup is replaced by a
@@ -16,6 +16,8 @@ export interface WrinkleWeights {
   age: number;
   /** 0..1 muscle definition: sharpens everything. */
   muscle: number;
+  /** 0..1 reptile scales over the whole head. */
+  scales: number;
 }
 
 export interface SkinMaterial extends THREE.MeshPhysicalMaterial {
@@ -60,6 +62,7 @@ export function createSkinMaterial(): SkinMaterial {
     wrinkleAR: { value: new THREE.Vector4() },
     wrinkleBL: { value: new THREE.Vector4() },
     wrinkleBR: { value: new THREE.Vector4() },
+    uScales: { value: 0 },
   };
 
   const material = new THREE.MeshPhysicalMaterial({
@@ -72,8 +75,8 @@ export function createSkinMaterial(): SkinMaterial {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aFront;\nvarying float vFront;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFront = aFront;');
+      .replace('#include <common>', '#include <common>\nattribute float aFront;\nvarying float vFront;\nvarying vec3 vObj;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFront = aFront;\nvObj = position;');
 
     const stock = THREE.ShaderChunk.bumpmap_pars_fragment;
     const custom = stock
@@ -86,7 +89,17 @@ export function createSkinMaterial(): SkinMaterial {
 	uniform vec4 wrinkleAR;
 	uniform vec4 wrinkleBL;
 	uniform vec4 wrinkleBR;
+	uniform float uScales;
 	varying float vFront;
+	varying vec3 vObj;
+
+	// Scales: a 3D lattice of rounded bumps with creases between them, in object space so
+	// it wraps the whole head without needing UVs.
+	float scaleBump( vec3 p ) {
+		vec3 q = p * 27.0;
+		float a = sin( q.x + 0.6 * sin( q.y ) ) * sin( q.y * 1.15 ) * sin( q.z + 0.6 * sin( q.y ) );
+		return pow( abs( a ), 0.4 );
+	}
 
 	float wrinkleHeight( vec2 uv ) {
 		float side = smoothstep( 0.46, 0.54, uv.x );
@@ -94,28 +107,39 @@ export function createSkinMaterial(): SkinMaterial {
 			+ dot( texture2D( wrinkleB, uv ), mix( wrinkleBR, wrinkleBL, side ) );
 		// Grooves go inwards.
 		return -h * vFront * bumpScale;
+	}
+
+	float skinHeight( vec2 uv, vec3 p ) {
+		return wrinkleHeight( uv ) + ( uScales > 0.0 ? 0.9 * uScales * scaleBump( p ) : 0.0 );
 	}`,
       )
-      .replace('float Hll = bumpScale * texture2D( bumpMap, vBumpMapUv ).x;', 'float Hll = wrinkleHeight( vBumpMapUv );')
+      .replace('float Hll = bumpScale * texture2D( bumpMap, vBumpMapUv ).x;', 'float Hll = skinHeight( vBumpMapUv, vObj );')
       .replace(
         'float dBx = bumpScale * texture2D( bumpMap, vBumpMapUv + dSTdx ).x - Hll;',
-        'float dBx = wrinkleHeight( vBumpMapUv + dSTdx ) - Hll;',
+        'float dBx = skinHeight( vBumpMapUv + dSTdx, vObj + dFdx( vObj ) ) - Hll;',
       )
       .replace(
         'float dBy = bumpScale * texture2D( bumpMap, vBumpMapUv + dSTdy ).x - Hll;',
-        'float dBy = wrinkleHeight( vBumpMapUv + dSTdy ) - Hll;',
+        'float dBy = skinHeight( vBumpMapUv + dSTdy, vObj + dFdy( vObj ) ) - Hll;',
       );
-    if (custom === stock || !custom.includes('wrinkleHeight( vBumpMapUv + dSTdy )')) {
+    if (custom === stock || !custom.includes('skinHeight( vBumpMapUv + dSTdy')) {
       // three.js changed its bump chunk; fail loudly rather than silently losing wrinkles.
       console.error('Skin shader: could not patch the bump-map chunk; wrinkles are disabled.');
       return;
     }
-    shader.fragmentShader = shader.fragmentShader.replace('#include <bumpmap_pars_fragment>', custom);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <bumpmap_pars_fragment>', custom)
+      // Darken the creases between scales so they read from a distance too.
+      .replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\n\tdiffuseColor.rgb *= 1.0 - 0.45 * uScales * ( 1.0 - scaleBump( vObj ) );',
+      );
   };
-  material.customProgramCacheKey = () => 'skin-wrinkles-v1';
+  material.customProgramCacheKey = () => 'skin-wrinkles-v2';
 
   const targets = [uniforms.wrinkleAL.value, uniforms.wrinkleAR.value, uniforms.wrinkleBL.value, uniforms.wrinkleBR.value];
-  material.setWrinkles = ({ regions, age, muscle }) => {
+  material.setWrinkles = ({ regions, age, muscle, scales }) => {
+    uniforms.uScales.value = scales;
     const gain = 1 + 0.6 * muscle;
     WRINKLE_CHANNELS.forEach((name, index) => {
       const texture = index < 4 ? 0 : 2;

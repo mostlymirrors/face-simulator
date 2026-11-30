@@ -6,11 +6,32 @@ import { Pane, type FolderApi } from 'tweakpane';
 import { VIEWS, type ViewName } from '../camera/views';
 import { BASE_EMOTIONS } from '../expression/emotions.base';
 import { NUANCED_EMOTIONS } from '../expression/emotions.nuanced';
+import { HUMANOID_KINDS } from '../random/archetypes';
 import { EMOTION_LIMITS, blendAfterBaseChange, type EmotionState } from '../state/emotionState';
 import { GROUPS, POSE_GROUPS } from '../state/schema';
 import type { ParamStore } from '../state/store';
 
+/** State the Randomizer panel is bound to. */
+export interface RandomizerUi {
+  /** Seed of the current generated face ('' if it was not generated). */
+  seed: string;
+  /** What the seed was used to generate: 'human', an archetype id, 'chaos', or ''. */
+  kind: string;
+  /** Archetype for "Random humanoid": 'any' or a specific id. */
+  humanoid: string;
+  /** Locked groups by id (identity group ids, plus 'expression'). */
+  locks: Record<string, boolean>;
+}
+
 export interface PaneActions {
+  randomHuman(): void;
+  randomHumanoid(): void;
+  randomExpression(): void;
+  mutate(): void;
+  /** The seed box was edited by hand. */
+  seedEdited(): void;
+  /** Resolves true if the link reached the clipboard. */
+  copyShareLink(): Promise<boolean>;
   setView(name: ViewName): void;
   /** Called after any emotion setting changes. */
   emotionChanged(): void;
@@ -89,6 +110,7 @@ export function createControlPanel(
   store: ParamStore,
   poseStore: ParamStore,
   emotion: EmotionState,
+  randomizer: RandomizerUi,
   actions: PaneActions,
 ): ControlPanel {
   const pane = new Pane({ container, title: 'Face Simulator' });
@@ -125,6 +147,33 @@ export function createControlPanel(
   expression.addBinding(options, 'mirror', { label: 'Link left + right' });
   binder.addGroups(expression, POSE_GROUPS);
   expression.addButton({ title: 'Reset slider offsets' }).on('click', () => poseStore.reset());
+
+  // Randomizer: every generated face is a seed + a kind, so it can be shared and repeated.
+  const random = pane.addFolder({ title: 'Randomizer', expanded: true });
+  random.addButton({ title: 'Random human' }).on('click', () => actions.randomHuman());
+  random.addButton({ title: 'Random humanoid' }).on('click', () => actions.randomHumanoid());
+  random.addBinding(randomizer, 'humanoid', {
+    label: 'Humanoid type',
+    options: { 'Any (surprise me)': 'any', ...Object.fromEntries(HUMANOID_KINDS.map((k) => [k.label, k.id])) },
+  });
+  random.addButton({ title: 'Random expression' }).on('click', () => actions.randomExpression());
+  random.addButton({ title: 'Mutate (small nudge)' }).on('click', () => actions.mutate());
+  random.addBinding(randomizer, 'seed', { label: 'Seed' }).on('change', (event) => {
+    // Typing fires on every keystroke; only act once the edit is committed.
+    if (event.last) actions.seedEdited();
+  });
+  const share = random.addButton({ title: 'Copy share link' });
+  share.on('click', () => {
+    void actions.copyShareLink().then((copied) => {
+      share.title = copied ? 'Link copied' : 'Link is in the address bar';
+      window.setTimeout(() => (share.title = 'Copy share link'), 1800);
+    });
+  });
+  const locks = random.addFolder({ title: 'Locks (randomizing skips these)', expanded: false });
+  for (const group of [...GROUPS, { id: 'expression', label: 'Expression' }]) {
+    randomizer.locks[group.id] ??= false;
+    locks.addBinding(randomizer.locks, group.id, { label: group.label });
+  }
 
   const camera = pane.addFolder({ title: 'Camera', expanded: false });
   for (const [name, preset] of Object.entries(VIEWS)) {

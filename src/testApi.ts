@@ -11,7 +11,9 @@ export interface TestHooks {
   info(): Record<string, unknown>;
   setParams?(params: Record<string, number>): boolean;
   setEmotion?(base: string, intensity: number, exaggeration: number, nuanced?: string, blend?: number): boolean;
-  randomize?(kind: 'human' | 'humanoid', seed: string): boolean;
+  randomize?(kind: string, seed: string): boolean;
+  randomExpression?(seed: string): boolean;
+  shareQuery?(): string;
   reset?(): boolean;
   focus?(part: string, yaw: number, pitch: number): boolean;
   alive?(seconds: number, untilBlink: boolean): boolean;
@@ -22,7 +24,11 @@ export interface FaceTestApi {
   setView(name: string): boolean;
   setParams(params: Record<string, number>): boolean;
   setEmotion(base: string, intensity: number, exaggeration: number, nuanced?: string, blend?: number): boolean;
-  randomize(kind: 'human' | 'humanoid', seed: string): boolean;
+  /** kind: 'human', 'humanoid' (archetype chosen by the seed), or a specific archetype id. */
+  randomize(kind: string, seed: string): boolean;
+  randomExpression(seed: string): boolean;
+  /** The shareable query string for the current face. */
+  shareQuery(): string;
   reset(): boolean;
   /** Close-up of 'eyes' or 'mouth' from the given angles (radians). */
   focus(part: string, yaw?: number, pitch?: number): boolean;
@@ -50,6 +56,8 @@ export function installTestApi(hooks: TestHooks): void {
     setEmotion: (base, intensity, exaggeration, nuanced, blend) =>
       hooks.setEmotion?.(base, intensity, exaggeration, nuanced, blend) ?? false,
     randomize: (kind, seed) => hooks.randomize?.(kind, seed) ?? false,
+    randomExpression: (seed) => hooks.randomExpression?.(seed) ?? false,
+    shareQuery: () => hooks.shareQuery?.() ?? '',
     reset: () => hooks.reset?.() ?? false,
     focus: (part, yaw = 0, pitch = 0) => hooks.focus?.(part, yaw, pitch) ?? false,
     alive: (seconds, untilBlink = false) => hooks.alive?.(seconds, untilBlink) ?? false,

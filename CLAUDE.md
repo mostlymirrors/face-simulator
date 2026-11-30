@@ -61,15 +61,17 @@ src/face/        head mesh and parts
   eyes.ts          EyeRig: eyeballs (procedural iris texture, gaze) + hemispherical eyelid shells
   head.ts          Head class: build(identity) then applyPose(pose) every time the pose changes
   ears.ts          ears as separate meshes
+  extras.ts        horns, head crest, tusks: all from one tapered-tube helper
 src/expression/  aus.ts DATA: every FACS Action Unit (fields, rig contributions, wrinkles, soft limit)
                  evaluate.ts: slider values -> activations + RigPose + wrinkle weights (pure)
                  emotions.base.ts / emotions.nuanced.ts DATA: emotion recipes (8 base, 45 nuanced)
                  blend.ts: recipe expansion, base/nuanced mixing, composeValues() (pure)
                  transition.ts: ExpressionAnimator (exponential easing, frame-rate independent)
                  alive.ts: AliveLayer (seeded blinks, saccades, micro-expressions, breathing)
-src/random/      rng.ts seeded RNG; (Phase 6) randomizer, archetypes as data, locks
+src/random/      rng.ts seeded RNG; archetypes.ts DATA: humanoid archetypes as slider ranges;
+                 randomize.ts: generateIdentity(seed, kind), locks, mutate, randomExpression (pure)
 src/state/       schema.ts (every slider as data), clamp.ts, store.ts, emotionState.ts;
-                 (later) URL state, presets
+                 urlState.ts: share-link encode / decode (pure); (later) presets
 src/ui/          pane.ts Tweakpane panels generated from the schema; (later) mobile sheet, hide-UI, IO
 src/camera/      controls.ts free-orbit camera (no pole lock), views.ts preset views as data
 src/render/      renderer, lighting, skinMaterial.ts (wrinkle shader), wrinkleMaps.ts (procedural
@@ -142,6 +144,19 @@ Expression rules:
   slid to follow the identity's eyes / brows / nose. Eyebrows are vertex colour, so they move with
   the brow AUs for free.
 
+Randomizer and sharing:
+- A generated face is `seed` + `kind` ('human', an archetype id, or 'chaos'). `generateIdentity`
+  forks one RNG stream per parameter, so adding a slider never reshuffles existing seeds.
+- Adding a humanoid: one entry in `archetypes.ts` (ranges over identity sliders). New body parts
+  are identity sliders in the 'creature' group that default to 0 and are 0 on every human.
+- Share links: `?seed=&kind=&params=id:value,...&emo=base~nuanced~intensity~blend`. `params` holds
+  only what differs from the generated face. Everything decoded is clamped and validated. The
+  address bar is rewritten (debounced) on every change.
+- `npm run snap` ends each viewport with a share-link check: it builds a random creature with an
+  expression, opens its link in a fresh page, and fails unless the render is pixel-identical.
+  Anything that affects the picture but is not in the link (or not applied at startup) breaks it.
+- Locks are per identity group plus 'expression'; they are UI state and are not shared.
+
 ## Conventions
 
 - TypeScript strict. Geometry / expression / randomizer math is pure (no Three.js, no DOM) so it
@@ -165,7 +180,7 @@ Expression rules:
       tongue, gaze, blink (Phase 4 must re-check jaw angles beyond 0.55 rad under exaggeration)
 - [x] Phase 4: FACS Action Units (22, with L/R), exaggeration to 350%, wrinkle maps, cheek bulge
 - [x] Phase 5: emotion layer (8 base + 45 nuanced recipes), intensity, blend, transitions, alive mode
-- [ ] Phase 6: randomizer, humanoid archetypes, URL sharing
+- [x] Phase 6: seeded randomizer, 9 humanoid kinds, horns / tusks / crest / scales, locks, share links
 - [ ] Phase 7: render polish, mobile UX, hide-UI, adaptive quality
 - [ ] Phase 8: presets, export / import, screenshot, GitHub Pages deploy
 

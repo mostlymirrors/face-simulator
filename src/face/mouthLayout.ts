@@ -137,7 +137,7 @@ export function layoutMouth(info: MouthInfo, shape: TeethShape): MouthLayout {
           width: width * 0.94,
           height,
           depth: depthSize,
-          pointy: type.pointy,
+          pointy: Math.max(type.pointy, shape.sharp * 0.9),
         });
       }
     }

@@ -35,6 +35,8 @@ export interface EyeShape {
   irisAngle: number;
   pupilAngle: number;
   irisHue: number;
+  /** 0 = round pupil, 1 = vertical slit. */
+  pupilSlit: number;
 }
 
 export interface TeethShape {
@@ -44,6 +46,17 @@ export interface TeethShape {
   crooked: number;
   /** 0..1 */
   stain: number;
+  /** 0..1: every tooth becomes a fang. */
+  sharp: number;
+}
+
+/** Humanoid-only parts; every value is 0..1 and 0 means absent. */
+export interface ExtrasShape {
+  horns: number;
+  hornCurl: number;
+  tusks: number;
+  crest: number;
+  scales: number;
 }
 
 export interface EarShape {
@@ -60,6 +73,7 @@ export interface ResolvedIdentity {
   eye: EyeShape;
   ear: EarShape;
   teeth: TeethShape;
+  extras: ExtrasShape;
   skin: SkinPalette;
   /** 0..1 eyebrow hair thickness (0 = none). */
   browHair: number;
@@ -107,6 +121,7 @@ export function resolveIdentity(input: ParamValues = defaultValues()): ResolvedI
     irisAngle,
     pupilAngle: Math.min(irisAngle * 0.85, 0.2 * Math.exp(0.6 * p('pupilSize'))),
     irisHue: input.irisHue ?? 95,
+    pupilSlit: p('pupilSlit'),
     // Never let the two eyeballs run into each other.
     x: cyclops ? 0 : Math.max(radius + 0.025, EYE.x + 0.1 * p('eyeSpacing')),
     y: EYE.y + 0.1 * p('eyeHeight'),
@@ -201,6 +216,7 @@ export function resolveIdentity(input: ParamValues = defaultValues()): ResolvedI
     size: Math.exp(0.45 * p('teethSize')),
     crooked: p('teethCrooked'),
     stain: input.teethStain ?? 0.15,
+    sharp: p('teethSharp'),
   };
 
   return {
@@ -210,10 +226,17 @@ export function resolveIdentity(input: ParamValues = defaultValues()): ResolvedI
     eye,
     ear,
     teeth,
+    extras: {
+      horns: p('horns'),
+      hornCurl: input.hornCurl ?? 0.4,
+      tusks: p('tusks'),
+      crest: p('crest'),
+      scales: p('scales'),
+    },
     browHair: input.eyebrows ?? 0.5,
     age,
     muscle: p('muscle'),
-    skin: skinPalette(input.skinTone ?? 0.25, p('skinHue'), input.skinBlush ?? 0.4),
+    skin: skinPalette(input.skinTone ?? 0.25, p('skinHue'), input.skinBlush ?? 0.4, p('skinGrey')),
     blush: input.skinBlush ?? 0.4,
     headScale: Math.exp(0.45 * p('headScale')),
   };

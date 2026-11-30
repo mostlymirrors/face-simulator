@@ -9,11 +9,14 @@ import { AliveLayer, type AliveFrame } from './expression/alive';
 import { DRIVABLE_IDS, composeValues, emotionTarget } from './expression/blend';
 import { evaluateExpression } from './expression/evaluate';
 import { ExpressionAnimator } from './expression/transition';
+import { applyLocks, generateIdentity, isFaceKind, mutateIdentity, pickHumanoidKind, randomExpression } from './random/randomize';
+import { randomSeedString } from './random/rng';
 import { DEFAULT_EMOTION, sanitizeEmotion, type EmotionState } from './state/emotionState';
+import { cleanSeed, decodeState, encodeState } from './state/urlState';
 import { IDENTITY_PARAMS, POSE_PARAMS } from './state/schema';
 import { ParamStore } from './state/store';
 import { installTestApi } from './testApi';
-import { createControlPanel } from './ui/pane';
+import { createControlPanel, type RandomizerUi } from './ui/pane';
 
 const query = new URLSearchParams(location.search);
 /** Snapshot mode: deterministic, no idle animation, instant camera moves. */
@@ -30,6 +33,18 @@ createLighting(scene, renderer);
 
 const store = new ParamStore(IDENTITY_PARAMS);
 const poseStore = new ParamStore(POSE_PARAMS);
+
+// A shared link (?seed=...&kind=...&params=...) restores the whole face before the first frame.
+const initial = decodeState(query);
+store.setMany(initial.identity);
+poseStore.setMany(initial.pose);
+/** Randomizer state: what the current face was generated from, the UI choices, and the locks. */
+const randomizer: RandomizerUi = {
+  seed: initial.seed,
+  kind: initial.kind,
+  humanoid: 'any',
+  locks: {},
+};
 const skinMaterial = createSkinMaterial();
 const head = new Head(skinMaterial, createPlainSkinMaterial());
 const segments = Number(query.get('q')) || (coarsePointer ? 48 : 72);
@@ -37,6 +52,8 @@ head.build(segments, store.values);
 scene.add(head.group);
 
 const view = new HeadCamera(canvas);
+// A face restored from a share link must be framed exactly as it was when it was made.
+view.setFrame(head.data.bounds);
 
 let needsRender = true;
 let identityDirty = false;
@@ -47,13 +64,50 @@ let frameCount = 0;
 
 store.onChange(() => {
   identityDirty = true;
+  scheduleUrlUpdate();
 });
 poseStore.onChange(() => {
   poseDirty = true;
+  scheduleUrlUpdate();
 });
 
-const emotion: EmotionState = { ...DEFAULT_EMOTION };
+const emotion: EmotionState = { ...initial.emotion };
 const animator = new ExpressionAnimator(DRIVABLE_IDS);
+// A shared link opens already in its expression; there is nothing to animate from.
+animator.setTarget(emotionTarget(emotion));
+animator.snap();
+
+/** The current state as a query string (without the development-only parameters). */
+function shareQuery(): string {
+  return encodeState({
+    seed: randomizer.seed,
+    kind: randomizer.kind,
+    identity: store.values,
+    pose: poseStore.values,
+    emotion,
+  })
+    .toString()
+    // These separators are legal in a query string; leaving them readable keeps links short.
+    .replace(/%3A/g, ':')
+    .replace(/%2C/g, ',')
+    .replace(/%7E/g, '~');
+}
+
+let urlTimer = 0;
+/** Keep the address bar in step with the face, so the URL can be copied at any moment. */
+function scheduleUrlUpdate(): void {
+  window.clearTimeout(urlTimer);
+  urlTimer = window.setTimeout(writeUrl, 250);
+}
+
+function writeUrl(): void {
+  window.clearTimeout(urlTimer);
+  const next = new URLSearchParams(shareQuery());
+  // Development switches are not part of the shared state but must survive the rewrite.
+  for (const key of ['snap', 'q']) if (query.has(key)) next.set(key, query.get(key) ?? '');
+  const text = next.toString();
+  history.replaceState(null, '', text ? `?${text}` : location.pathname);
+}
 const alive = new AliveLayer('alive');
 let aliveFrame: AliveFrame | null = null;
 
@@ -67,6 +121,59 @@ function emotionChanged(): void {
     head.group.position.y = 0;
   }
   poseDirty = true;
+  scheduleUrlUpdate();
+}
+
+const lockedGroups = (): Set<string> => new Set(Object.keys(randomizer.locks).filter((g) => randomizer.locks[g]));
+
+/** Generate a face for a seed and kind, leaving locked groups as they are. */
+function generateFace(seed: string, kind: string): void {
+  randomizer.seed = seed;
+  randomizer.kind = kind;
+  store.setMany(applyLocks(IDENTITY_PARAMS, store.values, generateIdentity(seed, kind), lockedGroups()));
+  scheduleUrlUpdate();
+  panel.pane.refresh();
+}
+
+function randomFace(family: 'human' | 'humanoid', seed = randomSeedString()): void {
+  const kind = family === 'human' ? 'human' : randomizer.humanoid === 'any' ? pickHumanoidKind(seed) : randomizer.humanoid;
+  generateFace(seed, kind);
+}
+
+function applyRandomExpression(seed = randomSeedString()): void {
+  if (randomizer.locks.expression) return;
+  const roll = randomExpression(seed);
+  Object.assign(emotion, sanitizeEmotion({ ...emotion, base: roll.base, nuanced: roll.nuanced, blend: roll.blend, intensity: roll.intensity }));
+  poseStore.setMany(roll.pose);
+  emotionChanged();
+  panel.pane.refresh();
+}
+
+function mutateFace(): void {
+  store.setMany(mutateIdentity(store.values, randomSeedString(), lockedGroups()));
+  panel.pane.refresh();
+}
+
+/** The seed box was edited: rebuild the face that seed stands for. */
+function seedEdited(): void {
+  const seed = cleanSeed(randomizer.seed);
+  if (seed === '') {
+    randomizer.seed = '';
+    scheduleUrlUpdate();
+    return;
+  }
+  generateFace(seed, isFaceKind(randomizer.kind) ? randomizer.kind : 'human');
+}
+
+async function copyShareLink(): Promise<boolean> {
+  writeUrl();
+  try {
+    await navigator.clipboard.writeText(location.href);
+    return true;
+  } catch {
+    // Clipboard access can be refused; the link is still in the address bar.
+    return false;
+  }
 }
 
 /**
@@ -75,8 +182,8 @@ function emotionChanged(): void {
 function applyExpression(): void {
   const expression = evaluateExpression(composeValues(animator.current, poseStore.values, aliveFrame?.values));
   head.applyExpression(expression);
-  const { age, muscle } = head.data.identity;
-  skinMaterial.setWrinkles({ regions: expression.wrinkles, age, muscle });
+  const { age, muscle, extras } = head.data.identity;
+  skinMaterial.setWrinkles({ regions: expression.wrinkles, age, muscle, scales: extras.scales });
   needsRender = true;
 }
 
@@ -130,8 +237,16 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-const panel = createControlPanel(panelElement, store, poseStore, emotion, {
-  emotionChanged, setView: (name) => view.setView(name) });
+const panel = createControlPanel(panelElement, store, poseStore, emotion, randomizer, {
+  emotionChanged,
+  setView: (name) => view.setView(name),
+  randomHuman: () => randomFace('human'),
+  randomHumanoid: () => randomFace('humanoid'),
+  randomExpression: () => applyRandomExpression(),
+  mutate: mutateFace,
+  seedEdited,
+  copyShareLink,
+});
 new ResizeObserver(updateInset).observe(panelElement);
 window.addEventListener('resize', resize);
 resize();
@@ -177,7 +292,21 @@ installTestApi({
     panel.pane.refresh();
     return true;
   },
+  randomize: (kind, seed) => {
+    if (kind === 'human' || kind === 'humanoid') randomFace(kind, seed);
+    else if (isFaceKind(kind)) generateFace(seed, kind);
+    else return false;
+    return true;
+  },
+  randomExpression: (seed) => {
+    applyRandomExpression(seed);
+    animator.snap();
+    return true;
+  },
+  shareQuery: () => shareQuery(),
   reset: () => {
+    randomizer.seed = '';
+    randomizer.kind = '';
     store.reset();
     poseStore.reset();
     Object.assign(emotion, DEFAULT_EMOTION);

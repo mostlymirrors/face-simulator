@@ -18,7 +18,8 @@ export type GroupId =
   | 'ears'
   | 'forehead'
   | 'skin'
-  | 'global';
+  | 'global'
+  | 'creature';
 
 export interface ParamDef {
   id: string;
@@ -42,6 +43,7 @@ export const GROUPS: ReadonlyArray<{ id: GroupId; label: string }> = [
   { id: 'forehead', label: 'Forehead' },
   { id: 'skin', label: 'Skin' },
   { id: 'global', label: 'Global' },
+  { id: 'creature', label: 'Creature parts' },
 ];
 
 const bi = (id: string, group: GroupId, label: string): ParamDef => ({
@@ -85,6 +87,7 @@ export const IDENTITY_PARAMS: readonly ParamDef[] = [
   bi('irisSize', 'eyes', 'Iris size'),
   bi('pupilSize', 'eyes', 'Pupil size'),
   { id: 'irisHue', group: 'eyes', label: 'Iris hue', min: 0, max: 360, default: 95, step: 1 },
+  uni('pupilSlit', 'eyes', 'Slit pupils'),
   { id: 'cyclops', group: 'eyes', label: 'Cyclops', min: 0, max: 1, default: 0, step: 1 },
 
   bi('browHeight', 'brow', 'Ridge height'),
@@ -101,6 +104,7 @@ export const IDENTITY_PARAMS: readonly ParamDef[] = [
   bi('teethSize', 'mouth', 'Teeth size'),
   uni('teethCrooked', 'mouth', 'Crooked teeth'),
   uni('teethStain', 'mouth', 'Teeth staining', 0.15),
+  uni('teethSharp', 'mouth', 'Sharp teeth'),
 
   bi('jawWidth', 'jaw', 'Jaw width'),
   bi('jawLength', 'jaw', 'Jaw length'),
@@ -126,6 +130,7 @@ export const IDENTITY_PARAMS: readonly ParamDef[] = [
   { id: 'skinHue', group: 'skin', label: 'Hue shift', min: -180, max: 180, default: 0, step: 1 },
   uni('skinBlush', 'skin', 'Ruddiness', 0.4),
   uni('skinAge', 'skin', 'Age / sag'),
+  uni('skinGrey', 'skin', 'Greyness'),
 
   bi('headScale', 'global', 'Head scale'),
   bi('headWidth', 'global', 'Head width'),
@@ -133,6 +138,13 @@ export const IDENTITY_PARAMS: readonly ParamDef[] = [
   bi('neckThickness', 'global', 'Neck thickness'),
   bi('fat', 'global', 'Thin / fat'),
   uni('muscle', 'global', 'Muscle definition'),
+
+  // Humanoid-only parts: all zero on a human.
+  uni('horns', 'creature', 'Horns'),
+  uni('hornCurl', 'creature', 'Horn curl', 0.4),
+  uni('tusks', 'creature', 'Tusks'),
+  uni('crest', 'creature', 'Head crest'),
+  uni('scales', 'creature', 'Scales'),
 ];
 
 export type ParamValues = Record<string, number>;

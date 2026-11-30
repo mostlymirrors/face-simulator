@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { ParamValues } from '../state/schema';
 import { createEars } from './ears';
+import { createSkullExtras, extrasMaterial } from './extras';
 import { EyeRig } from './eyes';
 import { computeHead, type HeadData } from './headGeometry';
 import type { Vec3 } from './headShape';
@@ -24,6 +25,8 @@ export class Head {
   /** Eyes, ears, teeth etc. Scaled with the head about the neck pivot. */
   private parts = new THREE.Group();
   private ears = new THREE.Group();
+  private extras = new THREE.Group();
+  private extrasMaterial = extrasMaterial();
   private eyeRig = new EyeRig();
   private mouthRig = new MouthRig();
   private builtSegments = 0;
@@ -44,7 +47,7 @@ export class Head {
       this.skin.geometry,
       new THREE.MeshBasicMaterial({ color: 0x1d0709, side: THREE.BackSide }),
     );
-    this.parts.add(this.eyeRig.group, this.mouthRig.group, this.ears);
+    this.parts.add(this.eyeRig.group, this.mouthRig.group, this.ears, this.extras);
     this.group.add(this.skin, this.interior, this.parts);
   }
 
@@ -86,14 +89,17 @@ export class Head {
     ];
 
     this.eyeRig.rebuild(landmarks.eyes, identity.eye, identity.skin.lid);
-    this.mouthRig.rebuild(this.data.mouthInfo, landmarks.jawHinge, identity.teeth);
+    this.mouthRig.rebuild(this.data.mouthInfo, landmarks.jawHinge, identity.teeth, identity.extras.tusks);
 
-    for (const child of [...this.ears.children]) {
-      this.ears.remove(child);
-      child.traverse((object) => {
-        if (object instanceof THREE.Mesh) object.geometry.dispose();
-      });
+    for (const holder of [this.ears, this.extras]) {
+      for (const child of [...holder.children]) {
+        holder.remove(child);
+        child.traverse((object) => {
+          if (object instanceof THREE.Mesh) object.geometry.dispose();
+        });
+      }
     }
+    this.extras.add(createSkullExtras(identity.extras, identity.skull, this.extrasMaterial));
     this.ears.add(createEars(landmarks, this.partMaterial, identity.ear, identity.skin.ear));
 
     this.auDeltas = buildAuDeltas(this.data.canon, this.data.jawWeight, this.data.scaleK, this.data.auAnchors);
