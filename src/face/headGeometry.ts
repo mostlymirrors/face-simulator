@@ -1,10 +1,11 @@
-/**
+﻿/**
  * Turns the base topology into a sculpted head: canonical skull -> Gaussian deformers ->
  * lips -> inner-lip rings -> head scale. Pure math (no Three.js), so it is unit-testable.
  */
 import { buildBaseMesh, latticeDir, type BaseMesh, type SlitSpec } from './baseMesh';
 import { EAR, MOUTH } from './baseShape';
 import { accumulate, resolveDeformers } from './deformers';
+import { jawWeightAt } from './jaw';
 import { NECK, canonical, frontSurface, neckWeight, smoothstep, surfaceAlong, type Vec3 } from './headShape';
 import { resolveIdentity, type ResolvedIdentity } from './identity';
 
@@ -12,9 +13,10 @@ export interface HeadLandmarks {
   mouthCenter: Vec3;
   mouthCornerL: Vec3;
   mouthCornerR: Vec3;
-  /** Eyeball centres. L is the head's left (+X). */
-  eyeL: Vec3;
-  eyeR: Vec3;
+  /** Eyeball centres: [left (+X), right], or a single entry for a cyclops. */
+  eyes: Vec3[];
+  /** A point on the jaw's hinge axis (the axis runs along X). */
+  jawHinge: Vec3;
   earL: Vec3;
   earR: Vec3;
 }
@@ -32,6 +34,20 @@ export interface HeadData {
   scalePivot: Vec3;
   /** Extent of the finished head, for camera framing. */
   bounds: HeadBounds;
+  /** Per vertex, 0..1: how much it moves with the lower jaw. */
+  jawWeight: Float32Array;
+  /** What the teeth and tongue need to know to sit safely behind the lips. */
+  mouthInfo: MouthInfo;
+}
+
+export interface MouthInfo {
+  /** Lip seam centre and corner, unscaled head space. */
+  center: Vec3;
+  cornerX: number;
+  cornerZ: number;
+  /** Rearmost skin z around the mouth, in buckets of |x| (bucket i covers i*step .. (i+1)*step). */
+  clearance: number[];
+  clearanceStep: number;
 }
 
 export interface HeadBounds {
@@ -130,6 +146,9 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
   const eyeSurface = frontSurface(eye.x, eye.y, skull);
   const noseSurface = frontSurface(0, -0.38, skull);
   const bounds: HeadBounds = { minY: Infinity, maxY: -Infinity, halfWidth: 0 };
+  const jawWeight = new Float32Array(n);
+  const CLEAR_STEP = 0.06;
+  const clearance: number[] = new Array(14).fill(Infinity);
 
   for (let i = 0; i < n; i++) {
     if (base.ring[i] !== 0) continue;
@@ -142,6 +161,17 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
     let lipMask = 0;
     // Face-only effects fade out smoothly towards the side of the head (no hard edge).
     const frontFade = smoothstep(0, 0.3, z);
+    if (z > -0.15) {
+      const sJaw = y - mouthLineY(x);
+      const seamJaw = base.seam[i];
+      const sideJaw = seamJaw === 1 ? 1 : seamJaw === -1 ? -1 : sJaw >= 0 ? 1 : -1;
+      const w = jawWeightAt(seamJaw === 0 ? sJaw : 0, sideJaw, Math.abs(x) / halfWidth, Math.max(0, Math.abs(x) - halfWidth));
+      // The throat follows the jaw part of the way, fading to nothing down the neck, so the
+      // skin under the chin compresses instead of folding through itself.
+      const neck = neckWeight(base.dirs[i * 3], base.dirs[i * 3 + 1], base.dirs[i * 3 + 2]);
+      const throat = 1 + (0.8 * smoothstep(NECK.top - 0.4, NECK.top, y) - 1) * neck * neck;
+      jawWeight[i] = w * smoothstep(-0.15, 0.3, z) * throat;
+    }
     if (z > 0) {
       const sLine = y - mouthLineY(x);
       const beyond = Math.max(0, Math.abs(x) - halfWidth);
@@ -182,6 +212,12 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
       }
     }
 
+    // Record how far back the skin reaches around the mouth, so teeth can stay behind it.
+    if (z > 0 && Math.abs(y - mouthLineY(x)) < 0.24) {
+      const bucket = Math.floor(Math.abs(x + disp[0]) / CLEAR_STEP);
+      if (bucket < clearance.length && z + disp[2] < clearance[bucket]) clearance[bucket] = z + disp[2];
+    }
+
     // Scale the head (not the neck) about the top of the neck.
     const k = 1 + (scale - 1) * (1 - neckWeight(base.dirs[i * 3], base.dirs[i * 3 + 1], base.dirs[i * 3 + 2]));
     positions[i * 3] = scalePivot[0] + (x + disp[0] - scalePivot[0]) * k;
@@ -220,6 +256,7 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
     positions[i * 3] = positions[parent * 3] * (1 - 0.03 * r);
     positions[i * 3 + 1] = positions[parent * 3 + 1] + side * 0.012 * r * taper * scale;
     positions[i * 3 + 2] = positions[parent * 3 + 2] - 0.05 * r * scale;
+    jawWeight[i] = jawWeight[parent];
     colors.set(mix3(skin.lip, skin.inside, r / INNER_RINGS), i * 3);
   }
 
@@ -231,7 +268,12 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
   ];
   const eyeL: Vec3 = [eyeSurface[0], eyeSurface[1], eyeSurface[2] - eye.inset];
   const ear = surfaceAlong(EAR.dir, skull);
+  // Effective jaw pivot: below and just in front of the ear (mid-ramus rather than the
+  // joint itself), which swings the chin mostly downwards instead of back into the neck.
+  const jawHinge: Vec3 = [0, ear[1] - 0.3, ear[2] + 0.08];
   ear[1] += identity.ear.offsetY;
+  const cornerL = unscaled(base.slitLoop[chain - 1]);
+  const mouthCenter = unscaled(base.slitLoop[(chain - 1) / 2]);
 
   return {
     base,
@@ -241,12 +283,20 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
     mouthHalfWidth: halfWidth * mouth.widthScale,
     scalePivot,
     bounds,
+    jawWeight,
+    mouthInfo: {
+      center: mouthCenter,
+      cornerX: cornerL[0],
+      cornerZ: cornerL[2],
+      clearance,
+      clearanceStep: CLEAR_STEP,
+    },
     landmarks: {
-      mouthCenter: unscaled(base.slitLoop[(chain - 1) / 2]),
-      mouthCornerL: unscaled(base.slitLoop[chain - 1]),
+      mouthCenter,
+      mouthCornerL: cornerL,
       mouthCornerR: unscaled(base.slitLoop[0]),
-      eyeL,
-      eyeR: [-eyeL[0], eyeL[1], eyeL[2]],
+      eyes: eye.cyclops ? [eyeL] : [eyeL, [-eyeL[0], eyeL[1], eyeL[2]]],
+      jawHinge,
       earL: ear,
       earR: [-ear[0], ear[1], ear[2]],
     },

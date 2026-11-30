@@ -1,5 +1,5 @@
-import { clampParam } from './clamp';
-import { defaultValues, type GroupId, type ParamDef, type ParamValues } from './schema';
+﻿import { clampParam } from './clamp';
+import { defaultValues, type ParamDef, type ParamValues } from './schema';
 
 export type ChangeListener = (changed: ReadonlySet<string>) => void;
 
@@ -48,7 +48,7 @@ export class ParamStore {
   }
 
   /** Reset everything, or just one group, to defaults. */
-  reset(group?: GroupId): void {
+  reset(group?: string): void {
     const changed = new Set<string>();
     for (const def of this.defs) {
       if (group && def.group !== group) continue;

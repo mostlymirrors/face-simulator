@@ -1,4 +1,4 @@
-/**
+﻿/**
  * `window.__face`: the small automation surface used by `npm run snap` (scripts/snap.mjs).
  *
  * Every action returns `true` when it was applied and `false` when the feature does not
@@ -13,6 +13,7 @@ export interface TestHooks {
   setEmotion?(base: string, intensity: number, exaggeration: number): boolean;
   randomize?(kind: 'human' | 'humanoid', seed: string): boolean;
   reset?(): boolean;
+  focus?(part: string, yaw: number, pitch: number): boolean;
 }
 
 export interface FaceTestApi {
@@ -22,6 +23,8 @@ export interface FaceTestApi {
   setEmotion(base: string, intensity: number, exaggeration: number): boolean;
   randomize(kind: 'human' | 'humanoid', seed: string): boolean;
   reset(): boolean;
+  /** Close-up of 'eyes' or 'mouth' from the given angles (radians). */
+  focus(part: string, yaw?: number, pitch?: number): boolean;
   /** Resolves after the current state has definitely been drawn. */
   settle(): Promise<void>;
   info(): Record<string, unknown>;
@@ -41,6 +44,7 @@ export function installTestApi(hooks: TestHooks): void {
     setEmotion: (base, intensity, exaggeration) => hooks.setEmotion?.(base, intensity, exaggeration) ?? false,
     randomize: (kind, seed) => hooks.randomize?.(kind, seed) ?? false,
     reset: () => hooks.reset?.() ?? false,
+    focus: (part, yaw = 0, pitch = 0) => hooks.focus?.(part, yaw, pitch) ?? false,
     settle: () =>
       new Promise<void>((resolve) => {
         requestAnimationFrame(() => {

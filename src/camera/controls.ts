@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Orbit camera with unrestricted yaw AND pitch (it can go over the top and underneath
  * without hitting a pole lock), wheel / pinch zoom, and panning.
  *
@@ -107,6 +107,16 @@ export class HeadCamera {
     this.goal.distance = home.distance;
     this.goal.target.copy(home.target);
     this.userMoved = false;
+    if (instant) this.snapToGoal();
+  }
+
+  /** Close-up: look straight at a point from the given distance. */
+  focusOn(point: { x: number; y: number; z: number }, distance: number, yaw = 0, pitch = 0, instant = false): void {
+    this.goal.yaw = nearestAngle(yaw, this.pose.yaw);
+    this.goal.pitch = nearestAngle(pitch, this.pose.pitch);
+    this.goal.distance = THREE.MathUtils.clamp(distance, MIN_DISTANCE, MAX_DISTANCE);
+    this.goal.target.set(point.x, point.y, point.z);
+    this.userMoved = true;
     if (instant) this.snapToGoal();
   }
 

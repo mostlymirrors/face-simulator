@@ -1,4 +1,4 @@
-/** Skin palette from tone / hue / ruddiness sliders. Pure colour math, linear RGB out. */
+﻿/** Skin palette from tone / hue / ruddiness sliders. Pure colour math, linear RGB out. */
 import type { Vec3 } from './headShape';
 
 /** Tone ramp, pale to deep (sRGB 0..1). The default tone of 0.25 lands on the second stop. */
@@ -58,6 +58,8 @@ export interface SkinPalette {
   blush: Vec3;
   inside: Vec3;
   ear: Vec3;
+  /** Eyelids: skin with a little extra warmth. */
+  lid: Vec3;
 }
 
 export function skinPalette(tone: number, hueDegrees: number, ruddiness: number): SkinPalette {
@@ -76,6 +78,7 @@ export function skinPalette(tone: number, hueDegrees: number, ruddiness: number)
     lip: finish(lip),
     blush: finish(blush),
     ear: finish(ear),
+    lid: finish(mix(base, blush, 0.3)),
     // The inside of the mouth stays flesh-red whatever the skin colour.
     inside: [srgbToLinear(MOUTH_INSIDE[0]), srgbToLinear(MOUTH_INSIDE[1]), srgbToLinear(MOUTH_INSIDE[2])],
   };

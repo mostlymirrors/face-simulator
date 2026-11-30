@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Visual verification harness.  `npm run snap`
  *
  * Starts the Vite dev server, drives the app through `window.__face`, and writes
@@ -74,6 +74,28 @@ const SHOTS = [
     ],
   },
   { name: 'identity-bighead-wide-mouth', steps: [['setView', 'front'], ['setParams', { headScale: 1, mouthWidth: 1, lipUpper: 1, lipLower: 1, eyeBulge: 1, eyeSize: 0.6, noseSize: -1 }]] },
+  // Rig: jaw, tongue, gaze, lids. Open mouths are checked from several angles.
+  ...['front', 'threeQuarter', 'profile', 'below'].map((view) => ({
+    name: `rig-jaw-open-${view.toLowerCase()}`,
+    steps: [['setView', view], ['setParams', { jawOpen: 1 }]],
+  })),
+  { name: 'rig-jaw-half-front', steps: [['setView', 'front'], ['setParams', { jawOpen: 0.4 }]] },
+  { name: 'rig-jaw-shift-thrust', steps: [['setView', 'front'], ['setParams', { jawOpen: 0.6, jawShift: 1, jawThrust: 1 }]] },
+  { name: 'rig-tongue-out-threequarter', steps: [['setView', 'threeQuarter'], ['setParams', { tongueOut: 1 }]] },
+  { name: 'rig-tongue-out-wide-profile', steps: [['setView', 'profile'], ['setParams', { tongueOut: 1, jawOpen: 1 }]] },
+  { name: 'rig-blink-closed', steps: [['setView', 'front'], ['setParams', { blinkL: 1, blinkR: 1 }]] },
+  { name: 'rig-wink-gaze-left', steps: [['setView', 'front'], ['setParams', { blinkR: 1, gazeX: 1, gazeY: 0.5 }]] },
+  { name: 'rig-gaze-down-right-heavy', steps: [['setView', 'threeQuarter'], ['setParams', { gazeX: -1, gazeY: -1, lidHeaviness: 1 }]] },
+  { name: 'rig-eyes-closeup', steps: [['setParams', { gazeX: 0.4 }], ['focus', 'eyes', 0.25, 0.05]] },
+  { name: 'rig-eyes-closeup-halfblink', steps: [['setParams', { blinkL: 0.5, blinkR: 0.5, eyeTilt: 0.8 }], ['focus', 'eyes']] },
+  { name: 'rig-mouth-closeup-open', steps: [['setParams', { jawOpen: 0.9 }], ['focus', 'mouth', 0.3, -0.15]] },
+  { name: 'rig-mouth-closeup-below', steps: [['setParams', { jawOpen: 1 }], ['focus', 'mouth', 0, -0.7]] },
+  { name: 'rig-mouth-closeup-closed', steps: [['focus', 'mouth', 0.5, 0]] },
+  { name: 'rig-cyclops-open', steps: [['setView', 'threeQuarter'], ['setParams', { cyclops: 1, jawOpen: 0.7, teethCrooked: 1, teethSize: 0.8 }]] },
+  { name: 'rig-hooknose-open-profile', steps: [['setView', 'profile'], ['setParams', { noseSize: 1, noseHook: 1, chinJut: 1, jawOpen: 1, teethCrooked: 0.7, teethStain: 1 }]] },
+  { name: 'rig-fat-old-open', steps: [['setView', 'threeQuarter'], ['setParams', { fat: 1, skinAge: 1, mouthWidth: 0.6, jawOpen: 0.8, tongueOut: 0.5 }]] },
+  { name: 'rig-bighead-wide-mouth-open', steps: [['setView', 'front'], ['setParams', { headScale: 1, mouthWidth: 1, lipUpper: 1, lipLower: 1, eyeBulge: 1, eyeSize: 0.6, jawOpen: 1, teethSize: 1 }]] },
+  { name: 'rig-all-max-open', steps: [['setView', 'front'], ['setParams', { '*': 0.6, cyclops: 0, jawOpen: 1 }]] },
   // UI check: a folder opened, to see slider layout and that the face stays visible.
   { name: 'ui-nose-folder-open', steps: [['setView', 'front'], ['setParams', { noseSize: 0.6 }]], click: 'Nose' },
   // Extra angles that catch geometry problems the required set can miss.
@@ -83,7 +105,7 @@ const SHOTS = [
 
 function selectShots() {
   let shots = SHOTS;
-  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui)-/.test(s.name));
+  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui|rig)-/.test(s.name));
   const only = option('only');
   if (only) {
     const needles = only.split(',');
@@ -175,7 +197,8 @@ async function main() {
           const missing = [];
           api.reset();
           // Views go last so the camera frames the head as it ends up, not as it started.
-          const ordered = [...steps.filter((s) => s[0] !== 'setView'), ...steps.filter((s) => s[0] === 'setView')];
+          const camera = (s) => s[0] === 'setView' || s[0] === 'focus';
+          const ordered = [...steps.filter((s) => !camera(s)), ...steps.filter(camera)];
           for (const [method, ...rest] of ordered) {
             if (!api[method](...rest)) missing.push(method);
           }

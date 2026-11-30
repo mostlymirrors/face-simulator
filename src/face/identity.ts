@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Resolves identity slider values into everything the mesh builder needs:
  * skull proportions, the final deformer stack, and part / lip / skin settings.
  * Pure function of the parameter values.
@@ -25,6 +25,25 @@ export interface EyeShape {
   y: number;
   radius: number;
   inset: number;
+  /** One central eye instead of a pair. */
+  cyclops: boolean;
+  /** Lid tilt in radians; positive raises the outer corners. */
+  tilt: number;
+  /** 0..1: how far the upper lid hangs down at rest. */
+  lidHeaviness: number;
+  /** Angular radius of iris and pupil on the eyeball, radians. */
+  irisAngle: number;
+  pupilAngle: number;
+  irisHue: number;
+}
+
+export interface TeethShape {
+  /** Crown size multiplier. */
+  size: number;
+  /** 0..1 */
+  crooked: number;
+  /** 0..1 */
+  stain: number;
 }
 
 export interface EarShape {
@@ -40,6 +59,7 @@ export interface ResolvedIdentity {
   mouth: MouthShape;
   eye: EyeShape;
   ear: EarShape;
+  teeth: TeethShape;
   skin: SkinPalette;
   /** 0..1 strength of the cheek / nose flush. */
   blush: number;
@@ -71,10 +91,18 @@ export function resolveIdentity(input: ParamValues = defaultValues()): ResolvedI
   };
 
   // Eyes first: deformers anchored to the eyes need to know where they ended up.
-  const radius = EYE.radius * Math.exp(0.45 * p('eyeSize'));
+  const cyclops = p('cyclops') >= 0.5;
+  const radius = EYE.radius * Math.exp(0.45 * p('eyeSize')) * (cyclops ? 1.5 : 1);
+  const irisAngle = Math.min(1.1, 0.5 * Math.exp(0.4 * p('irisSize')));
   const eye: EyeShape = {
+    cyclops,
+    tilt: 0.35 * p('eyeTilt'),
+    lidHeaviness: input.lidHeaviness ?? 0.2,
+    irisAngle,
+    pupilAngle: Math.min(irisAngle * 0.85, 0.2 * Math.exp(0.6 * p('pupilSize'))),
+    irisHue: input.irisHue ?? 95,
     // Never let the two eyeballs run into each other.
-    x: Math.max(radius + 0.025, EYE.x + 0.1 * p('eyeSpacing')),
+    x: cyclops ? 0 : Math.max(radius + 0.025, EYE.x + 0.1 * p('eyeSpacing')),
     y: EYE.y + 0.1 * p('eyeHeight'),
     radius,
     inset: EYE.inset - 0.08 * p('eyeBulge') + 0.05 * p('eyeSocket') + (radius - EYE.radius) * 0.6,
@@ -109,6 +137,11 @@ export function resolveIdentity(input: ParamValues = defaultValues()): ResolvedI
   if (socket && 'front' in socket.at) {
     socket.at.front[0] = eye.x;
     socket.at.front[1] = eye.y;
+    if (cyclops) {
+      socket.mirror = false;
+      socket.sigma[0] *= 1.5;
+      socket.sigma[1] *= 1.5;
+    }
   }
   // Pass 2: additive offsets, after all scaling, so slider order never matters.
   for (const [paramId, mods] of Object.entries(MODS)) {
@@ -158,12 +191,19 @@ export function resolveIdentity(input: ParamValues = defaultValues()): ResolvedI
     offsetY: 0.12 * p('earHeight'),
   };
 
+  const teeth: TeethShape = {
+    size: Math.exp(0.45 * p('teethSize')),
+    crooked: p('teethCrooked'),
+    stain: input.teethStain ?? 0.15,
+  };
+
   return {
     skull,
     deformers,
     mouth,
     eye,
     ear,
+    teeth,
     skin: skinPalette(input.skinTone ?? 0.25, p('skinHue'), input.skinBlush ?? 0.4),
     blush: input.skinBlush ?? 0.4,
     headScale: Math.exp(0.45 * p('headScale')),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { buildBaseMesh, latticeDir } from '../src/face/baseMesh';
 import { chooseSlit, computeHead } from '../src/face/headGeometry';
 import { frontSurface } from '../src/face/headShape';
@@ -119,7 +119,7 @@ describe('sculpted head', () => {
 
     expect(head.landmarks.mouthCornerL[0]).toBeCloseTo(-head.landmarks.mouthCornerR[0], 5);
     expect(head.landmarks.mouthCenter[0]).toBeCloseTo(0, 5);
-    expect(head.landmarks.eyeL[0]).toBeCloseTo(-head.landmarks.eyeR[0], 6);
+    expect(head.landmarks.eyes[0][0]).toBeCloseTo(-head.landmarks.eyes[1][0], 6);
   });
 
   it('frontSurface lands on the requested x, y', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { BASE_DEFORMERS, EYE } from '../src/face/baseShape';
 import { computeHead } from '../src/face/headGeometry';
 import { resolveIdentity } from '../src/face/identity';
@@ -28,7 +28,7 @@ function checkHead(values: ParamValues) {
     const lower = base.slitLoop[base.slitLoop.length - k];
     for (let c = 0; c < 3; c++) expect(positions[lower * 3 + c]).toBeCloseTo(positions[upper * 3 + c], 5);
   }
-  expect(head.landmarks.eyeL[0]).toBeGreaterThan(head.identity.eye.radius);
+  if (!head.identity.eye.cyclops) expect(head.landmarks.eyes[0][0]).toBeGreaterThan(head.identity.eye.radius);
   return head;
 }
 

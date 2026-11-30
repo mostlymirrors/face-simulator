@@ -1,11 +1,12 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import { HeadCamera } from './camera/controls';
 import { VIEWS, isViewName, type ViewName } from './camera/views';
 import { Head } from './face/head';
 import { createLighting } from './render/lighting';
 import { BACKGROUND, createRenderer } from './render/renderer';
 import { createSkinMaterial } from './render/skinMaterial';
-import { IDENTITY_PARAMS } from './state/schema';
+import { poseFromValues } from './face/pose';
+import { IDENTITY_PARAMS, POSE_PARAMS } from './state/schema';
 import { ParamStore } from './state/store';
 import { installTestApi } from './testApi';
 import { createControlPanel } from './ui/pane';
@@ -24,6 +25,7 @@ scene.background = new THREE.Color(BACKGROUND);
 createLighting(scene, renderer);
 
 const store = new ParamStore(IDENTITY_PARAMS);
+const poseStore = new ParamStore(POSE_PARAMS);
 const head = new Head(createSkinMaterial());
 const segments = Number(query.get('q')) || (coarsePointer ? 48 : 72);
 head.build(segments, store.values);
@@ -33,14 +35,23 @@ const view = new HeadCamera(canvas);
 
 let needsRender = true;
 let identityDirty = false;
+let poseDirty = false;
 let lastTime = performance.now();
 let frameCount = 0;
 
 store.onChange(() => {
   identityDirty = true;
 });
+poseStore.onChange(() => {
+  poseDirty = true;
+});
 
 function rebuildIfNeeded(): void {
+  if (poseDirty) {
+    poseDirty = false;
+    head.applyPose(poseFromValues(poseStore.values));
+    needsRender = true;
+  }
   if (!identityDirty) return;
   identityDirty = false;
   head.build(segments, store.values);
@@ -77,7 +88,7 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-createControlPanel(panelElement, store, { setView: (name) => view.setView(name) });
+createControlPanel(panelElement, store, poseStore, { setView: (name) => view.setView(name) });
 new ResizeObserver(updateInset).observe(panelElement);
 window.addEventListener('resize', resize);
 resize();
@@ -109,10 +120,23 @@ installTestApi({
       }
     }
     for (const [id, value] of Object.entries(params)) if (id !== '*') values[id] = value;
-    return store.setMany(values) === Object.keys(values).length;
+    // Ids are unique across identity and pose, so each store just takes what it knows.
+    return store.setMany(values) + poseStore.setMany(values) === Object.keys(values).length;
   },
   reset: () => {
     store.reset();
+    poseStore.reset();
+    return true;
+  },
+  focus: (part, yaw, pitch) => {
+    rebuildIfNeeded();
+    const { landmarks, identity, scalePivot } = head.data;
+    const s = identity.headScale;
+    const local = part === 'eyes' ? [0, landmarks.eyes[0][1], landmarks.eyes[0][2]] : part === 'mouth' ? [0, landmarks.mouthCenter[1] - 0.12, landmarks.mouthCenter[2]] : null;
+    if (!local) return false;
+    const point = { x: 0, y: scalePivot[1] + (local[1] - scalePivot[1]) * s, z: scalePivot[2] + (local[2] - scalePivot[2]) * s };
+    view.focusOn(point, (part === 'eyes' ? 2.1 : 2.4) * s, yaw, pitch, snapMode);
+    needsRender = true;
     return true;
   },
   renderNow: () => {

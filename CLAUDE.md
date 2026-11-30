@@ -1,4 +1,4 @@
-# Face Simulator
+﻿# Face Simulator
 
 A grotesque, over-exaggerated 3D facial expression simulator: a procedurally generated puppet
 head (Spitting Image meets a FACS rig) with identity sliders, Action Unit expressions, emotion
@@ -53,8 +53,13 @@ src/face/        head mesh and parts
   identity.ts      resolveIdentity(values): skull proportions, final deformer stack, eye/ear/lip/skin settings
   skinTone.ts      skin palette from tone / hue / ruddiness
   headGeometry.ts  computeHead(): topology -> positions + vertex colours + landmarks + bounds (pure math)
-  head.ts          Head class: Three.js meshes, rebuild at a given resolution
-  eyes.ts, ears.ts separate part meshes anchored to landmarks
+  pose.ts          RigPose (jaw, tongue, gaze, lids) and poseFromValues(); the only thing that moves the rig
+  jaw.ts           jaw weights + hinge rotation of the skin (pure)
+  mouthLayout.ts   where teeth / gums go so they stay behind the lips (pure)
+  mouthParts.ts    MouthRig: teeth, gums, palate dome + floor bowl (the mouth bag), tongue
+  eyes.ts          EyeRig: eyeballs (procedural iris texture, gaze) + hemispherical eyelid shells
+  head.ts          Head class: build(identity) then applyPose(pose) every time the pose changes
+  ears.ts          ears as separate meshes
 src/expression/  (Phase 4-5) AUs and emotion recipes as data, blending, transitions, alive mode
 src/random/      rng.ts seeded RNG; (Phase 6) randomizer, archetypes as data, locks
 src/state/       schema.ts (every slider as data), clamp.ts, store.ts; (later) URL state, presets
@@ -89,6 +94,19 @@ transform, and landmarks are reported in unscaled head space.
 Sliders never move the camera. Preset views and Reset frame the head's current bounds. On screens
 narrower than 700px the panel is a bottom drawer and the camera frames the face above it.
 
+Rig rules (learned the hard way):
+- Per-frame motion goes through `Head.applyPose(RigPose)` only. Identity rebuilds are separate.
+- Skin vertices rotate about the jaw pivot by `angle * jawWeight` (not a linear blend). The pivot
+  is below the ear, and the jaw glides forward as it opens, so the chin does not swing into the neck.
+- Lower teeth, gums, mouth floor and tongue sit in `jawGroup` (origin on the hinge) and move
+  rigidly. Teeth are placed from `mouthInfo.clearance` (rearmost skin z around the mouth), and a
+  test asserts they are behind the skin at rest for random identities.
+- An inside-out dark copy of the skin plus the palate/floor shells keep an open mouth from ever
+  showing the background or the backs of the eyeballs.
+- Eyelids are two hemispheres hinged on the eye's horizontal axis; `upperLidAngle` /
+  `lowerLidAngle` guarantee the upper edge stays above the lower until fully closed.
+- Cyclops is an identity flag: `landmarks.eyes` has one entry instead of two.
+
 ## Conventions
 
 - TypeScript strict. Geometry / expression / randomizer math is pure (no Three.js, no DOM) so it
@@ -108,8 +126,8 @@ narrower than 700px the panel is a bottom drawer and the camera frames the face 
 
 - [x] Phase 1: scaffold, head mesh with mouth slit, camera, snapshot harness
 - [x] Phase 2: identity deformers + Tweakpane panels (50 sliders)
-- [ ] Phase 3: eyes, lids, teeth, gums, tongue, mouth interior, jaw hinge (+ lid heaviness slider,
-      eye tilt applied to the lids)
+- [x] Phase 3: eyes, lids, teeth, gums, tongue, mouth interior, jaw hinge; rig channels for jaw,
+      tongue, gaze, blink (Phase 4 must re-check jaw angles beyond 0.55 rad under exaggeration)
 - [ ] Phase 4: FACS Action Units, exaggeration, wrinkles
 - [ ] Phase 5: emotion layer, transitions, alive mode
 - [ ] Phase 6: randomizer, humanoid archetypes, URL sharing

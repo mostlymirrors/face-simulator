@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+﻿import { describe, expect, it, vi } from 'vitest';
 import { clampParam, denormalize, normalize, sanitizeValues } from '../src/state/clamp';
 import { GROUPS, IDENTITY_PARAMS, defaultValues, type ParamDef } from '../src/state/schema';
 import { ParamStore } from '../src/state/store';
@@ -8,7 +8,7 @@ const def: ParamDef = { id: 'x', group: 'nose', label: 'X', min: -1, max: 1, def
 describe('schema', () => {
   it('has unique ids, valid ranges and known groups', () => {
     const ids = new Set<string>();
-    const groups = new Set(GROUPS.map((g) => g.id));
+    const groups = new Set<string>(GROUPS.map((g) => g.id));
     for (const p of IDENTITY_PARAMS) {
       expect(ids.has(p.id)).toBe(false);
       ids.add(p.id);

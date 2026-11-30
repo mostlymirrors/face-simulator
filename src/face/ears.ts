@@ -1,4 +1,4 @@
-/** Ears: separate parametric meshes hinged at their front edge. */
+﻿/** Ears: separate parametric meshes hinged at their front edge. */
 import * as THREE from 'three';
 import type { HeadLandmarks } from './headGeometry';
 import type { Vec3 } from './headShape';
@@ -54,7 +54,7 @@ export function createEars(
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
   for (const side of [1, -1]) {
-    const anchor = side === 1 ? landmarks.earL : landmarks.earR;
+    const anchor = landmarks.earL;
     const ear = new THREE.Mesh(geometry, material);
     ear.rotation.set(BASE.tilt, -shape.angle, 0, 'YXZ');
     ear.castShadow = true;

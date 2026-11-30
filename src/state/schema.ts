@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The parameter schema. Every slider in the app is declared here as data; the UI, clamping,
  * randomizer, presets and URL encoding are all generated from this list.
  *
@@ -20,7 +20,8 @@ export type GroupId =
 
 export interface ParamDef {
   id: string;
-  group: GroupId;
+  /** Identity parameters use a GroupId; pose parameters use a PoseGroupId. */
+  group: string;
   label: string;
   min: number;
   max: number;
@@ -78,6 +79,11 @@ export const IDENTITY_PARAMS: readonly ParamDef[] = [
   bi('eyeTilt', 'eyes', 'Tilt'),
   bi('eyeBulge', 'eyes', 'Bulge'),
   bi('eyeSocket', 'eyes', 'Socket depth'),
+  uni('lidHeaviness', 'eyes', 'Lid heaviness', 0.2),
+  bi('irisSize', 'eyes', 'Iris size'),
+  bi('pupilSize', 'eyes', 'Pupil size'),
+  { id: 'irisHue', group: 'eyes', label: 'Iris hue', min: 0, max: 360, default: 95, step: 1 },
+  { id: 'cyclops', group: 'eyes', label: 'Cyclops', min: 0, max: 1, default: 0, step: 1 },
 
   bi('browHeight', 'brow', 'Ridge height'),
   bi('browThickness', 'brow', 'Thickness'),
@@ -89,6 +95,9 @@ export const IDENTITY_PARAMS: readonly ParamDef[] = [
   bi('lipUpper', 'mouth', 'Upper lip fullness'),
   bi('lipLower', 'mouth', 'Lower lip fullness'),
   bi('philtrum', 'mouth', 'Philtrum'),
+  bi('teethSize', 'mouth', 'Teeth size'),
+  uni('teethCrooked', 'mouth', 'Crooked teeth'),
+  uni('teethStain', 'mouth', 'Teeth staining', 0.15),
 
   bi('jawWidth', 'jaw', 'Jaw width'),
   bi('jawLength', 'jaw', 'Jaw length'),
@@ -132,3 +141,35 @@ export function defaultValues(defs: readonly ParamDef[] = IDENTITY_PARAMS): Para
   for (const def of defs) values[def.id] = def.default;
   return values;
 }
+
+// ---- pose / rig channels ------------------------------------------------------------
+// Low-level controls of the rig. Phase 4 adds the FACS Action Units alongside these.
+
+export type PoseGroupId = 'jawPose' | 'gaze' | 'lids';
+
+export const POSE_GROUPS: ReadonlyArray<{ id: PoseGroupId; label: string }> = [
+  { id: 'jawPose', label: 'Jaw & Tongue' },
+  { id: 'gaze', label: 'Gaze' },
+  { id: 'lids', label: 'Blink' },
+];
+
+const pose = (id: string, group: PoseGroupId, label: string, bipolar: boolean): ParamDef => ({
+  id,
+  group,
+  label,
+  min: bipolar ? -1 : 0,
+  max: 1,
+  default: 0,
+  step: 0.01,
+});
+
+export const POSE_PARAMS: readonly ParamDef[] = [
+  pose('jawOpen', 'jawPose', 'Jaw open', false),
+  pose('jawShift', 'jawPose', 'Jaw shift L / R', true),
+  pose('jawThrust', 'jawPose', 'Jaw thrust', true),
+  pose('tongueOut', 'jawPose', 'Tongue out', false),
+  pose('gazeX', 'gaze', 'Look R / L', true),
+  pose('gazeY', 'gaze', 'Look down / up', true),
+  pose('blinkL', 'lids', 'Blink left', false),
+  pose('blinkR', 'lids', 'Blink right', false),
+];
