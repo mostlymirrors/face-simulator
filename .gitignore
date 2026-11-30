@@ -1,0 +1,7 @@
+node_modules/
+dist/
+snapshots/
+*.local
+.DS_Store
+Thumbs.db
+reference/

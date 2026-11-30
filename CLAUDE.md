@@ -1,0 +1,101 @@
+# Face Simulator
+
+A grotesque, over-exaggerated 3D facial expression simulator: a procedurally generated puppet
+head (Spitting Image meets a FACS rig) with identity sliders, Action Unit expressions, emotion
+presets and a seeded randomizer. Rubbery and cartoonish; never gore. Static site, no backend.
+Targets desktop Chrome and a Pixel 8 (412x915 CSS px, touch only).
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Vite dev server (`npm run dev -- --host` to open it from a phone on the same Wi-Fi) |
+| `npm test` | Vitest unit tests (math only: RNG, topology, later blending / clamping / URL state) |
+| `npm run build` | Type-check (`tsc --noEmit`) then production build to `dist/` |
+| `npm run snap` | Visual verification: screenshots to `snapshots/`, console errors to `snapshots/console.log` |
+| `npm run snap -- --quick` | Fast loop: desktop only, neutral + views |
+| `npm run snap -- --only=anger,profile --viewport=pixel8` | Filter shots / viewport |
+
+## Visual verification rule (non-negotiable)
+
+After **every** change that can affect how the face looks (mesh, deformers, expressions, parts,
+materials, lighting, camera framing, UI layout):
+
+1. Run `npm run snap`.
+2. **Open and look at the images** (`snapshots/contact-desktop.png`, `snapshots/contact-pixel8.png`,
+   and full-size shots of anything suspicious). Passing tests are not evidence the face is right.
+3. Read `snapshots/console.log`; it must report `errors: 0`.
+4. Fix anything anatomically broken before saying the work is done: intersecting lips, teeth
+   poking through skin, collapsed or inverted geometry, eyes leaving their sockets, creases or
+   seams, parts detached from the head, UI covering the face.
+
+A phase is only finished when tests pass, the build passes, the snapshots have been looked at,
+and the result is committed.
+
+`snap` required set, at 1440x900 (`desktop`) and 412x915 (`pixel8`): neutral; each base emotion at
+100% and 250% exaggeration; front / 3/4 / profile; one random human; one random humanoid. Shots
+whose feature is not built yet are still captured and listed as `PLACEHOLDER` in `console.log`.
+Headless Chromium renders with software WebGL: fine for geometry and layout, useless for
+measuring frame rate.
+
+## Architecture
+
+Coordinates: +Y up, +Z out of the face, +X towards the head's **left** ear. Head radius is about
+1 unit (crown y=+1, eyes y=-0.06, mouth y=-0.65, chin y=-1.1, neck cut y=-1.8).
+
+```
+src/face/        head mesh and parts
+  baseMesh.ts      cube-sphere topology, face-concentrated, with a real mouth slit + inner-lip rings
+  headShape.ts     canonical(): unit direction -> featureless skull/jaw/neck; landmark projection
+  deformers.ts     Gaussian deformation fields evaluated on canonical positions
+  baseShape.ts     DATA: default deformer stack, mouth / eye / ear proportions, skin palette
+  headGeometry.ts  computeHead(): topology -> positions + vertex colours + landmarks (pure math)
+  head.ts          Head class: Three.js meshes, rebuild at a given resolution
+  eyes.ts, ears.ts separate part meshes anchored to landmarks
+src/expression/  (Phase 4-5) AUs and emotion recipes as data, blending, transitions, alive mode
+src/random/      rng.ts seeded RNG; (Phase 6) randomizer, archetypes as data, locks
+src/state/       (Phase 2+) parameter schema, store, clamping, URL state, presets
+src/ui/          (Phase 2+) Tweakpane panels generated from the schema, mobile sheet, hide-UI, IO
+src/camera/      controls.ts free-orbit camera (no pole lock), views.ts preset views as data
+src/render/      renderer, skin material, lighting; (Phase 7) presets + adaptive quality
+src/testApi.ts   window.__face automation surface used by scripts/snap.mjs
+scripts/snap.mjs Playwright screenshot harness
+tests/           Vitest
+```
+
+How a head is built: `latticeDir` (unit sphere, denser on the face) -> `canonical` (skull, jaw,
+neck) -> sum of Gaussian deformers (brow, sockets, nose, cheeks, chin...) -> lip profile around
+the slit -> inner-lip rings. Deformer weights are always computed from **canonical** positions, so
+deformers are order-independent and landmarks do not depend on mesh resolution.
+
+The mouth is a topological cut: vertices along one front-face row are duplicated into upper and
+lower lip copies (`seam` = +1 / -1, corners = 2). Both copies sit at the same place when the mouth
+is closed. Eye sockets are concavities, not holes; eyeballs and (Phase 3) eyelids are separate.
+
+## Conventions
+
+- TypeScript strict. Geometry / expression / randomizer math is pure (no Three.js, no DOM) so it
+  can be unit-tested; Three.js lives in `head.ts`, part files, `render/`, `camera/`.
+- Tunable content is **plain data**: deformer stack, views, and later the parameter schema, AU
+  definitions, emotion recipes and humanoid archetypes. Adding one should not need new logic.
+- Left / right always means the character's left / right, not the viewer's.
+- Any new user-facing action that changes the face gets a hook in `src/testApi.ts` and, if it is
+  visually meaningful, a shot in `scripts/snap.mjs`.
+- localStorage access is always wrapped in try/catch.
+- No downloaded or copyrighted models or textures: everything is procedural.
+- Performance budget: 60 fps desktop, 30+ fps Pixel 8. Rebuild identity only when identity
+  parameters change; per-frame work must be sparse.
+- Commit after each working phase. `snapshots/`, `dist/` and `node_modules/` are git-ignored.
+
+## Status
+
+- [x] Phase 1: scaffold, head mesh with mouth slit, camera, snapshot harness
+- [ ] Phase 2: identity deformers + Tweakpane panels
+- [ ] Phase 3: eyes, lids, teeth, gums, tongue, mouth interior, jaw hinge
+- [ ] Phase 4: FACS Action Units, exaggeration, wrinkles
+- [ ] Phase 5: emotion layer, transitions, alive mode
+- [ ] Phase 6: randomizer, humanoid archetypes, URL sharing
+- [ ] Phase 7: render polish, mobile UX, hide-UI, adaptive quality
+- [ ] Phase 8: presets, export / import, screenshot, GitHub Pages deploy
+
+Remote: `origin` = github.com/mostlymirrors/face-simulator. Do not push or deploy without asking.

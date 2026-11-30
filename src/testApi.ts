@@ -1,0 +1,53 @@
+/**
+ * `window.__face`: the small automation surface used by `npm run snap` (scripts/snap.mjs).
+ *
+ * Every action returns `true` when it was applied and `false` when the feature does not
+ * exist yet, so the snapshot script can label those shots as placeholders instead of
+ * silently producing identical images.
+ */
+export interface TestHooks {
+  setView(name: string): boolean;
+  renderNow(): void;
+  info(): Record<string, unknown>;
+  setParams?(params: Record<string, number>): boolean;
+  setEmotion?(base: string, intensity: number, exaggeration: number): boolean;
+  randomize?(kind: 'human' | 'humanoid', seed: string): boolean;
+  reset?(): boolean;
+}
+
+export interface FaceTestApi {
+  ready: true;
+  setView(name: string): boolean;
+  setParams(params: Record<string, number>): boolean;
+  setEmotion(base: string, intensity: number, exaggeration: number): boolean;
+  randomize(kind: 'human' | 'humanoid', seed: string): boolean;
+  reset(): boolean;
+  /** Resolves after the current state has definitely been drawn. */
+  settle(): Promise<void>;
+  info(): Record<string, unknown>;
+}
+
+declare global {
+  interface Window {
+    __face?: FaceTestApi;
+  }
+}
+
+export function installTestApi(hooks: TestHooks): void {
+  window.__face = {
+    ready: true,
+    setView: (name) => hooks.setView(name),
+    setParams: (params) => hooks.setParams?.(params) ?? false,
+    setEmotion: (base, intensity, exaggeration) => hooks.setEmotion?.(base, intensity, exaggeration) ?? false,
+    randomize: (kind, seed) => hooks.randomize?.(kind, seed) ?? false,
+    reset: () => hooks.reset?.() ?? false,
+    settle: () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          hooks.renderNow();
+          requestAnimationFrame(() => resolve());
+        });
+      }),
+    info: () => hooks.info(),
+  };
+}
