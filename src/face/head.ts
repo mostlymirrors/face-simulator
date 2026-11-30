@@ -7,7 +7,8 @@ import { EyeRig } from './eyes';
 import { computeHead, type HeadData } from './headGeometry';
 import type { Vec3 } from './headShape';
 import type { ExpressionState } from '../expression/evaluate';
-import { applyAuDeltas, buildAuDeltas, type SparseDelta } from './auDeltas';
+import { applyAuDeltas, bakeAuChannel, type SparseDelta } from './auDeltas';
+import { computeNormals } from './normals';
 import { resolveIdentity } from './identity';
 import { applyJaw } from './jaw';
 import { MouthRig } from './mouthParts';
@@ -31,7 +32,8 @@ export class Head {
   private mouthRig = new MouthRig();
   private builtSegments = 0;
   private expression: ExpressionState | null = null;
-  private auDeltas: SparseDelta[] = [];
+  /** Per AU channel; null until that channel is first used with the current identity. */
+  private auDeltas: Array<SparseDelta | null> = [];
   /** Skin after Action Unit displacement, before the jaw rotates it. */
   private displaced = new Float32Array(0);
   private scaledHinge: Vec3 = [0, 0, 0];
@@ -41,12 +43,16 @@ export class Head {
     private partMaterial: THREE.Material,
   ) {
     this.skin = new THREE.Mesh(new THREE.BufferGeometry(), skinMaterial);
+    // The head is always on screen; skipping the culling test saves a bounding-sphere
+    // recompute on every animated frame.
+    this.skin.frustumCulled = false;
     this.skin.castShadow = true;
     this.skin.receiveShadow = true;
     this.interior = new THREE.Mesh(
       this.skin.geometry,
       new THREE.MeshBasicMaterial({ color: 0x1d0709, side: THREE.BackSide }),
     );
+    this.interior.frustumCulled = false;
     this.parts.add(this.eyeRig.group, this.mouthRig.group, this.ears, this.extras);
     this.group.add(this.skin, this.interior, this.parts);
   }
@@ -60,6 +66,7 @@ export class Head {
       // New resolution: new topology and buffers. Positions are rewritten by applyPose().
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.data.positions.length), 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.data.positions.length), 3));
       geometry.setAttribute('color', new THREE.BufferAttribute(this.data.colors, 3));
       geometry.setAttribute('uv', new THREE.BufferAttribute(this.data.uvs, 2));
       geometry.setAttribute('aFront', new THREE.BufferAttribute(this.data.frontMask, 1));
@@ -102,7 +109,7 @@ export class Head {
     this.extras.add(createSkullExtras(identity.extras, identity.skull, this.extrasMaterial));
     this.ears.add(createEars(landmarks, this.partMaterial, identity.ear, identity.skin.ear));
 
-    this.auDeltas = buildAuDeltas(this.data.canon, this.data.jawWeight, this.data.scaleK, this.data.auAnchors);
+    this.auDeltas = [];
     this.applyExpression(this.expression);
   }
 
@@ -115,8 +122,15 @@ export class Head {
     const pose = expression?.pose ?? NEUTRAL_POSE;
     const s = this.data.identity.headScale;
     const position = this.skin.geometry.attributes.position as THREE.BufferAttribute;
-    if (expression) applyAuDeltas(this.data.positions, this.auDeltas, expression.activations, this.displaced);
-    else this.displaced.set(this.data.positions);
+    if (expression) {
+      const { canon, jawWeight, scaleK, auAnchors } = this.data;
+      for (let c = 0; c < expression.activations.length; c++) {
+        if (expression.activations[c] !== 0 && !this.auDeltas[c]) {
+          this.auDeltas[c] = bakeAuChannel(c, canon, jawWeight, scaleK, auAnchors);
+        }
+      }
+      applyAuDeltas(this.data.positions, this.auDeltas, expression.activations, this.displaced);
+    } else this.displaced.set(this.data.positions);
     applyJaw(
       this.displaced,
       this.data.jawWeight,
@@ -125,8 +139,9 @@ export class Head {
       position.array as Float32Array,
     );
     position.needsUpdate = true;
-    this.skin.geometry.computeVertexNormals();
-    this.skin.geometry.computeBoundingSphere();
+    const normal = this.skin.geometry.attributes.normal as THREE.BufferAttribute;
+    computeNormals(position.array as Float32Array, this.data.base.index, normal.array as Float32Array);
+    normal.needsUpdate = true;
     this.eyeRig.setPose(pose);
     this.mouthRig.setPose(pose);
   }

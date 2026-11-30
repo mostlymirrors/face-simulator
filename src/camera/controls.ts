@@ -93,7 +93,9 @@ export class HeadCamera {
 
   /** Fraction of the screen height covered by a bottom panel; the face is framed above it. */
   setBottomInset(inset: number): void {
-    if (Math.abs(inset - this.bottomInset) < 0.005) return;
+    // Exact comparison on purpose: with a tolerance, the framing after a sheet animation
+    // depended on where the animation's last intermediate step happened to land.
+    if (inset === this.bottomInset) return;
     this.bottomInset = inset;
     if (!this.userMoved) this.goal.distance = this.pose.distance = this.homeDistance();
     this.apply();

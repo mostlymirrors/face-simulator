@@ -22,6 +22,8 @@ export interface WrinkleWeights {
 
 export interface SkinMaterial extends THREE.MeshPhysicalMaterial {
   setWrinkles(weights: WrinkleWeights): void;
+  /** 0..1: warm light bleeding through the skin at grazing angles (fake subsurface). */
+  setSubsurface(amount: number): void;
 }
 
 const BASE = {
@@ -63,6 +65,7 @@ export function createSkinMaterial(): SkinMaterial {
     wrinkleBL: { value: new THREE.Vector4() },
     wrinkleBR: { value: new THREE.Vector4() },
     uScales: { value: 0 },
+    uSss: { value: 0.6 },
   };
 
   const material = new THREE.MeshPhysicalMaterial({
@@ -90,6 +93,7 @@ export function createSkinMaterial(): SkinMaterial {
 	uniform vec4 wrinkleBL;
 	uniform vec4 wrinkleBR;
 	uniform float uScales;
+	uniform float uSss;
 	varying float vFront;
 	varying vec3 vObj;
 
@@ -133,9 +137,21 @@ export function createSkinMaterial(): SkinMaterial {
       .replace(
         '#include <color_fragment>',
         '#include <color_fragment>\n\tdiffuseColor.rgb *= 1.0 - 0.45 * uScales * ( 1.0 - scaleBump( vObj ) );',
+      )
+      // Fake subsurface scattering: where the surface turns away from the eye, light that
+      // entered the skin elsewhere leaks back out red. It scales with the light actually
+      // falling on the skin, so it never glows in the dark.
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+	{
+		float sssRim = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.2 );
+		float sssLight = 0.12 + length( reflectedLight.directDiffuse );
+		reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3( 1.0, 0.3, 0.2 ) * ( sssRim * uSss * 0.6 * sssLight );
+	}`,
       );
   };
-  material.customProgramCacheKey = () => 'skin-wrinkles-v2';
+  material.customProgramCacheKey = () => 'skin-wrinkles-v3';
 
   const targets = [uniforms.wrinkleAL.value, uniforms.wrinkleAR.value, uniforms.wrinkleBL.value, uniforms.wrinkleBR.value];
   material.setWrinkles = ({ regions, age, muscle, scales }) => {
@@ -150,6 +166,10 @@ export function createSkinMaterial(): SkinMaterial {
         targets[texture + side].setComponent(component, weight);
       }
     });
+  };
+
+  material.setSubsurface = (amount) => {
+    uniforms.uSss.value = amount;
   };
 
   return material;

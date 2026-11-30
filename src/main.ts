@@ -2,8 +2,9 @@
 import { HeadCamera } from './camera/controls';
 import { VIEWS, isViewName, type ViewName } from './camera/views';
 import { Head } from './face/head';
-import { createLighting } from './render/lighting';
-import { BACKGROUND, createRenderer } from './render/renderer';
+import { createLighting, isLightingId } from './render/lighting';
+import { AutoQuality, autoStartLevel, isQualityId, levelById, type QualityLevel } from './render/quality';
+import { createRenderer } from './render/renderer';
 import { createPlainSkinMaterial, createSkinMaterial } from './render/skinMaterial';
 import { AliveLayer, type AliveFrame } from './expression/alive';
 import { DRIVABLE_IDS, composeValues, emotionTarget } from './expression/blend';
@@ -16,7 +17,9 @@ import { cleanSeed, decodeState, encodeState } from './state/urlState';
 import { IDENTITY_PARAMS, POSE_PARAMS } from './state/schema';
 import { ParamStore } from './state/store';
 import { installTestApi } from './testApi';
-import { createControlPanel, type RandomizerUi } from './ui/pane';
+import { createHideUi } from './ui/hideUi';
+import { createMobileSheet, type SheetState } from './ui/mobileSheet';
+import { createControlPanel, type RandomizerUi, type RenderUi } from './ui/pane';
 
 const query = new URLSearchParams(location.search);
 /** Snapshot mode: deterministic, no idle animation, instant camera moves. */
@@ -26,10 +29,10 @@ const narrowScreen = window.matchMedia('(max-width: 700px)');
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
 const panelElement = document.getElementById('panel') as HTMLElement;
-const renderer = createRenderer(canvas, coarsePointer ? 1.75 : 2);
+const sheetElement = document.getElementById('sheet') as HTMLElement;
+const renderer = createRenderer(canvas, 2);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(BACKGROUND);
-createLighting(scene, renderer);
+const lights = createLighting(scene, renderer);
 
 const store = new ParamStore(IDENTITY_PARAMS);
 const poseStore = new ParamStore(POSE_PARAMS);
@@ -47,7 +50,22 @@ const randomizer: RandomizerUi = {
 };
 const skinMaterial = createSkinMaterial();
 const head = new Head(skinMaterial, createPlainSkinMaterial());
-const segments = Number(query.get('q')) || (coarsePointer ? 48 : 72);
+
+/** Lighting / render settings, bound to the Lighting & Render panel. */
+const renderUi: RenderUi = {
+  lighting: initial.lighting ?? 'studio',
+  quality: 'auto',
+  shadows: true,
+  subsurface: 0.6,
+  fps: 0,
+  active: '',
+};
+/** `?q=N` pins the mesh resolution (used by the snapshot script for repeatable images). */
+const segmentsOverride = Number(query.get('q')) || 0;
+// Phones get a 33 ms budget (30 fps); desktops 19 ms (comfortably 60 fps with headroom).
+const autoQuality = new AutoQuality(autoStartLevel(coarsePointer), { budgetMs: coarsePointer ? 33 : 19 });
+let level: QualityLevel = renderUi.quality === 'auto' ? autoQuality.level : levelById(renderUi.quality);
+let segments = segmentsOverride || level.segments;
 head.build(segments, store.values);
 scene.add(head.group);
 
@@ -61,6 +79,10 @@ let identityDirty = false;
 let poseDirty = true;
 let lastTime = performance.now();
 let frameCount = 0;
+let renderedLastFrame = false;
+let lastRenderTime = 0;
+let fpsFrames = 0;
+let fpsTime = 0;
 
 store.onChange(() => {
   identityDirty = true;
@@ -85,6 +107,7 @@ function shareQuery(): string {
     identity: store.values,
     pose: poseStore.values,
     emotion,
+    lighting: renderUi.lighting,
   })
     .toString()
     // These separators are legal in a query string; leaving them readable keeps links short.
@@ -209,11 +232,35 @@ function resize(): void {
   needsRender = true;
 }
 
-/** On narrow screens the panel sits at the bottom; frame the face in the space above it. */
+/** On narrow screens the sheet sits at the bottom; frame the face in the space above it. */
 function updateInset(): void {
-  const inset = narrowScreen.matches ? Math.min(0.55, panelElement.offsetHeight / window.innerHeight) : 0;
-  view.setBottomInset(inset);
+  const covered = narrowScreen.matches && !hideUi.hidden ? sheetElement.offsetHeight / window.innerHeight : 0;
+  view.setBottomInset(Math.min(0.74, covered));
   needsRender = true;
+}
+
+/** Apply a quality level: mesh resolution, pixel density, shadows. */
+function applyQuality(next: QualityLevel): void {
+  level = next;
+  renderUi.active = `${next.label} (${segmentsOverride || next.segments})`;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, next.pixelRatio));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  lights.setShadows(next.shadows && renderUi.shadows);
+  const wanted = segmentsOverride || next.segments;
+  if (wanted !== segments) {
+    segments = wanted;
+    identityDirty = true;
+  }
+  autoQuality.reset();
+  needsRender = true;
+}
+
+/** The Lighting & Render panel changed. */
+function renderSettingsChanged(): void {
+  lights.apply(renderUi.lighting);
+  skinMaterial.setSubsurface(renderUi.subsurface);
+  applyQuality(renderUi.quality === 'auto' ? autoQuality.level : levelById(renderUi.quality));
+  scheduleUrlUpdate();
 }
 
 function frame(now: number): void {
@@ -233,11 +280,36 @@ function frame(now: number): void {
     renderer.render(scene, view.camera);
     needsRender = false;
     frameCount++;
+    // Two rendered frames in a row means continuous animation: only then is the gap
+    // between them a real measure of speed.
+    if (renderedLastFrame && !snapMode) {
+      const frameMs = now - lastRenderTime;
+      fpsFrames++;
+      fpsTime += frameMs;
+      if (renderUi.quality === 'auto') {
+        const lower = autoQuality.sample(frameMs);
+        if (lower) applyQuality(lower);
+      }
+    }
+    renderedLastFrame = true;
+    lastRenderTime = now;
+  } else {
+    renderedLastFrame = false;
+    autoQuality.reset();
+  }
+  if (fpsTime > 500) {
+    renderUi.fps = Math.round((1000 * fpsFrames) / fpsTime);
+    fpsFrames = 0;
+    fpsTime = 0;
   }
   requestAnimationFrame(frame);
 }
 
-const panel = createControlPanel(panelElement, store, poseStore, emotion, randomizer, {
+const hideUi = createHideUi(canvas, document.getElementById('ui-toggle') as HTMLElement, () => updateInset());
+const sheet = createMobileSheet(sheetElement, document.getElementById('sheet-handle') as HTMLElement, () => updateInset());
+
+const panel = createControlPanel(panelElement, store, poseStore, emotion, randomizer, renderUi, {
+  renderSettingsChanged,
   emotionChanged,
   setView: (name) => view.setView(name),
   randomHuman: () => randomFace('human'),
@@ -247,8 +319,9 @@ const panel = createControlPanel(panelElement, store, poseStore, emotion, random
   seedEdited,
   copyShareLink,
 });
-new ResizeObserver(updateInset).observe(panelElement);
+new ResizeObserver(updateInset).observe(sheetElement);
 window.addEventListener('resize', resize);
+renderSettingsChanged();
 resize();
 requestAnimationFrame(frame);
 
@@ -304,7 +377,52 @@ installTestApi({
     return true;
   },
   shareQuery: () => shareQuery(),
+  setRender: (settings) => {
+    if (settings.lighting !== undefined) {
+      if (!isLightingId(settings.lighting)) return false;
+      renderUi.lighting = settings.lighting;
+    }
+    if (settings.quality !== undefined) {
+      if (!isQualityId(settings.quality)) return false;
+      renderUi.quality = settings.quality;
+    }
+    if (settings.shadows !== undefined) renderUi.shadows = settings.shadows;
+    if (settings.subsurface !== undefined) renderUi.subsurface = settings.subsurface;
+    renderSettingsChanged();
+    panel.pane.refresh();
+    return true;
+  },
+  hideUi: (hidden) => {
+    hideUi.set(hidden);
+    return true;
+  },
+  sheet: (state) => {
+    if (!['peek', 'half', 'tall'].includes(state)) return false;
+    sheet.setState(state as SheetState);
+    return true;
+  },
+  bench: () => {
+    // Time the two things that cost CPU: posing the face, and rebuilding it for a new identity.
+    rebuildIfNeeded();
+    const values = composeValues(emotionTarget({ base: 'happiness', nuanced: 'none', blend: 0, intensity: 1 }), poseStore.values);
+    const poseRuns = 30;
+    let start = performance.now();
+    for (let i = 0; i < poseRuns; i++) head.applyExpression(evaluateExpression({ ...values, jawOpen: (i % 10) / 10 }));
+    const poseMs = (performance.now() - start) / poseRuns;
+    const buildRuns = 4;
+    start = performance.now();
+    for (let i = 0; i < buildRuns; i++) head.build(segments, store.values);
+    const buildMs = (performance.now() - start) / buildRuns;
+    poseDirty = true;
+    return { segments, vertices: head.data.base.vertexCount, poseMs: Number(poseMs.toFixed(2)), buildMs: Number(buildMs.toFixed(1)) };
+  },
   reset: () => {
+    hideUi.set(false);
+    if (sheet.state !== 'half') sheet.setState('half');
+    if (renderUi.lighting !== 'studio' || renderUi.quality !== 'auto' || !renderUi.shadows || renderUi.subsurface !== 0.6) {
+      Object.assign(renderUi, { lighting: 'studio', quality: 'auto', shadows: true, subsurface: 0.6 });
+      renderSettingsChanged();
+    }
     randomizer.seed = '';
     randomizer.kind = '';
     store.reset();

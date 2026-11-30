@@ -14,9 +14,20 @@ export interface TestHooks {
   randomize?(kind: string, seed: string): boolean;
   randomExpression?(seed: string): boolean;
   shareQuery?(): string;
+  setRender?(settings: RenderSettingsInput): boolean;
+  hideUi?(hidden: boolean): boolean;
+  sheet?(state: string): boolean;
+  bench?(): Record<string, number>;
   reset?(): boolean;
   focus?(part: string, yaw: number, pitch: number): boolean;
   alive?(seconds: number, untilBlink: boolean): boolean;
+}
+
+export interface RenderSettingsInput {
+  lighting?: string;
+  quality?: string;
+  shadows?: boolean;
+  subsurface?: number;
 }
 
 export interface FaceTestApi {
@@ -29,6 +40,12 @@ export interface FaceTestApi {
   randomExpression(seed: string): boolean;
   /** The shareable query string for the current face. */
   shareQuery(): string;
+  setRender(settings: RenderSettingsInput): boolean;
+  hideUi(hidden: boolean): boolean;
+  /** Mobile sheet: 'peek' | 'half' | 'tall'. */
+  sheet(state: string): boolean;
+  /** CPU cost of one expression update and one identity rebuild, in ms. */
+  bench(): Record<string, number>;
   reset(): boolean;
   /** Close-up of 'eyes' or 'mouth' from the given angles (radians). */
   focus(part: string, yaw?: number, pitch?: number): boolean;
@@ -58,6 +75,10 @@ export function installTestApi(hooks: TestHooks): void {
     randomize: (kind, seed) => hooks.randomize?.(kind, seed) ?? false,
     randomExpression: (seed) => hooks.randomExpression?.(seed) ?? false,
     shareQuery: () => hooks.shareQuery?.() ?? '',
+    setRender: (settings) => hooks.setRender?.(settings) ?? false,
+    hideUi: (hidden) => hooks.hideUi?.(hidden) ?? false,
+    sheet: (state) => hooks.sheet?.(state) ?? false,
+    bench: () => hooks.bench?.() ?? {},
     reset: () => hooks.reset?.() ?? false,
     focus: (part, yaw = 0, pitch = 0) => hooks.focus?.(part, yaw, pitch) ?? false,
     alive: (seconds, untilBlink = false) => hooks.alive?.(seconds, untilBlink) ?? false,

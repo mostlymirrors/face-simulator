@@ -13,7 +13,8 @@ Targets desktop Chrome and a Pixel 8 (412x915 CSS px, touch only).
 | `npm test` | Vitest unit tests (math only: RNG, topology, later blending / clamping / URL state) |
 | `npm run build` | Type-check (`tsc --noEmit`) then production build to `dist/` |
 | `npm run snap` | Visual verification: screenshots to `snapshots/`, console errors to `snapshots/console.log` |
-| `npm run snap -- --quick` | Fast loop: desktop only, neutral + views |
+| `npm run snap -- --quick` | Fast loop: desktop only, the general sheet |
+| `npm run snap -- --bench` | No screenshots: share-link check + CPU timings per quality level |
 | `npm run snap -- --only=anger,profile --viewport=pixel8` | Filter shots / viewport |
 
 ## Visual verification rule (non-negotiable)
@@ -56,6 +57,7 @@ src/face/        head mesh and parts
   pose.ts          RigPose (jaw, tongue, gaze, lids) and poseFromValues(); the only thing that moves the rig
   auDeltas.ts      bakes each AU channel into sparse per-vertex deltas for the current identity (pure)
   jaw.ts           jaw weights + hinge rotation of the skin (pure)
+  normals.ts       fast typed-array vertex normals (runs every animated frame)
   mouthLayout.ts   where teeth / gums go so they stay behind the lips (pure)
   mouthParts.ts    MouthRig: teeth, gums, palate dome + floor bowl (the mouth bag), tongue
   eyes.ts          EyeRig: eyeballs (procedural iris texture, gaze) + hemispherical eyelid shells
@@ -72,10 +74,12 @@ src/random/      rng.ts seeded RNG; archetypes.ts DATA: humanoid archetypes as s
                  randomize.ts: generateIdentity(seed, kind), locks, mutate, randomExpression (pure)
 src/state/       schema.ts (every slider as data), clamp.ts, store.ts, emotionState.ts;
                  urlState.ts: share-link encode / decode (pure); (later) presets
-src/ui/          pane.ts Tweakpane panels generated from the schema; (later) mobile sheet, hide-UI, IO
+src/ui/          pane.ts Tweakpane panels generated from the schema; mobileSheet.ts (bottom sheet
+                 with peek / half / tall stops); hideUi.ts (H key, double tap, corner button)
 src/camera/      controls.ts free-orbit camera (no pole lock), views.ts preset views as data
-src/render/      renderer, lighting, skinMaterial.ts (wrinkle shader), wrinkleMaps.ts (procedural
-                 height maps); (Phase 7) presets + adaptive quality
+src/render/      renderer; lighting.ts DATA: lighting presets (ids mirrored in lightingIds.ts);
+                 skinMaterial.ts (wrinkles, scales, fake subsurface); wrinkleMaps.ts;
+                 quality.ts: quality levels + AutoQuality step-down logic (pure)
 src/testApi.ts   window.__face automation surface used by scripts/snap.mjs
 scripts/snap.mjs Playwright screenshot harness
 tests/           Vitest
@@ -157,6 +161,19 @@ Randomizer and sharing:
   Anything that affects the picture but is not in the link (or not applied at startup) breaks it.
 - Locks are per identity group plus 'expression'; they are UI state and are not shared.
 
+Performance rules (measured with `npm run snap -- --bench`; numbers are JS cost only):
+- Posing must stay a few ms: about 2 ms at High on desktop, about 6.5 ms at Medium with the CPU
+  throttled 4x. Before Phase 7's fixes it was 15 ms and 27 ms: the cost was Three's generic
+  `computeVertexNormals` and `computeBoundingSphere` every frame. Use `normals.ts`; never call
+  either of those per frame.
+- AU channels are baked lazily (`bakeAuChannel`) the first time each is used after an identity
+  rebuild, so identity sliders on a calm face pay nothing for expressions.
+- Rendering is on demand (`needsRender`). Frame time is only sampled across consecutive
+  rendered frames; `AutoQuality` steps down when the average is over budget (19 ms desktop,
+  33 ms touch) and never steps back up. It is disabled in snapshot mode.
+- The camera's bottom inset must be set exactly (no tolerance), or framing after a sheet
+  animation differs from a fresh page and the share-link check fails by a sub-pixel.
+
 ## Conventions
 
 - TypeScript strict. Geometry / expression / randomizer math is pure (no Three.js, no DOM) so it
@@ -181,7 +198,7 @@ Randomizer and sharing:
 - [x] Phase 4: FACS Action Units (22, with L/R), exaggeration to 350%, wrinkle maps, cheek bulge
 - [x] Phase 5: emotion layer (8 base + 45 nuanced recipes), intensity, blend, transitions, alive mode
 - [x] Phase 6: seeded randomizer, 9 humanoid kinds, horns / tusks / crest / scales, locks, share links
-- [ ] Phase 7: render polish, mobile UX, hide-UI, adaptive quality
+- [x] Phase 7: lighting presets, wet eyes, skin warmth, adaptive quality, bottom sheet, hide-UI
 - [ ] Phase 8: presets, export / import, screenshot, GitHub Pages deploy
 
 Remote: `origin` = github.com/mostlymirrors/face-simulator. Do not push or deploy without asking.

@@ -12,7 +12,12 @@
   </head>
   <body>
     <canvas id="stage"></canvas>
-    <div id="panel" class="ui"></div>
+    <!-- Side panel on wide screens; a draggable bottom sheet on narrow ones. -->
+    <div id="sheet" class="ui">
+      <button id="sheet-handle" type="button" aria-label="Drag to resize the controls, tap to tuck them away"></button>
+      <div id="panel"></div>
+    </div>
+    <button id="ui-toggle" type="button" aria-pressed="false" title="Hide or show the controls (H)">Hide UI</button>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

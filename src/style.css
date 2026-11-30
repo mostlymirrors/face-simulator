@@ -3,6 +3,7 @@
   --bg: #1c2026;
   --text: #e6e1d8;
   --accent: #e0795c;
+  --panel-bg: rgba(30, 34, 41, 0.94);
 }
 
 * {
@@ -30,20 +31,32 @@ body {
   outline: none;
 }
 
-/* ---- control panel (Tweakpane) ---------------------------------------------------- */
+/* ---- controls: side panel (wide) / bottom sheet (narrow) --------------------------- */
 
-#panel {
+#sheet {
   position: fixed;
   top: 8px;
   right: 8px;
   width: 320px;
   max-height: calc(100vh - 16px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+#sheet-handle {
+  display: none;
+}
+
+#panel {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: 8px;
   scrollbar-width: thin;
 
-  --tp-base-background-color: rgba(30, 34, 41, 0.92);
+  --tp-base-background-color: var(--panel-bg);
   --tp-base-shadow-color: rgba(0, 0, 0, 0.35);
   --tp-button-background-color: #4a5160;
   --tp-button-background-color-hover: #5a6272;
@@ -72,27 +85,129 @@ body {
   background-color: var(--accent);
 }
 
-/* Narrow screens: the panel becomes a bottom drawer; the camera frames the face above it. */
+/* ---- hide / show everything -------------------------------------------------------- */
+
+#ui-toggle {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  min-width: 44px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(40, 45, 54, 0.8);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+#ui-toggle:hover {
+  background: rgba(70, 77, 90, 0.9);
+}
+
+body.ui-hidden #sheet {
+  display: none;
+}
+
+/* Hidden means hidden: the way back stays, but only as a faint mark in the corner. */
+body.ui-hidden #ui-toggle {
+  opacity: 0.22;
+}
+
+body.ui-hidden #ui-toggle:hover,
+body.ui-hidden #ui-toggle:focus-visible {
+  opacity: 1;
+}
+
+/* ---- narrow screens: bottom sheet with big touch targets ---------------------------- */
+
 @media (max-width: 700px) {
-  #panel {
+  #sheet {
     top: auto;
     left: 0;
     right: 0;
     bottom: 0;
     width: auto;
-    max-height: 44vh;
-    border-radius: 12px 12px 0 0;
+    max-height: none;
+    height: var(--sheet-height, 44vh);
+    border-radius: 14px 14px 0 0;
+    background: var(--panel-bg);
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.45);
     padding-bottom: env(safe-area-inset-bottom);
-    --tp-container-unit-size: 30px;
+    transition: height 0.22s ease;
+  }
+
+  #sheet.dragging {
+    transition: none;
+  }
+
+  /* A full-width grab bar: 36px tall, comfortably hittable, with a visible pill. */
+  #sheet-handle {
+    display: block;
+    flex: 0 0 36px;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    touch-action: none;
+    cursor: grab;
+    position: relative;
+  }
+
+  #sheet-handle::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 14px;
+    width: 48px;
+    height: 5px;
+    margin-left: -24px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.38);
+  }
+
+  #panel {
+    --tp-base-background-color: transparent;
+    --tp-base-shadow-color: transparent;
+    /* Rows are 40px tall: sliders, buttons and dropdowns all become thumb-sized. */
+    --tp-container-unit-size: 40px;
     --tp-container-unit-spacing: 6px;
-    --tp-blade-value-width: 58%;
+    --tp-container-vertical-padding: 6px;
+    --tp-blade-value-width: 60%;
   }
 
   #panel .tp-rotv,
   #panel .tp-lblv_l,
   #panel .tp-fldv_t,
   #panel .tp-btnv_t,
+  #panel .tp-lstv_s,
   #panel input {
-    font-size: 14px;
+    font-size: 15px;
+  }
+
+  /* A thumb-sized slider knob and a thicker track. The knob stays vertically centred by
+     Tweakpane's own top / bottom / auto-margin rules; only its size and overhang change. */
+  #panel .tp-sldv_k::after {
+    width: 18px;
+    height: 26px;
+    right: -9px;
+    border-radius: 5px;
+  }
+
+  #panel .tp-sldv_t::before,
+  #panel .tp-sldv_k::before {
+    height: 4px;
+  }
+
+  #panel .tp-sldv_t {
+    margin: 0 10px;
+  }
+
+  #ui-toggle {
+    min-width: 64px;
+    min-height: 44px;
+    font-size: 13px;
   }
 }

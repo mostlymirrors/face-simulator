@@ -59,13 +59,25 @@ export function buildAuDeltas(
   scale: Float32Array,
   anchors: AuAnchors,
 ): SparseDelta[] {
+  return AU_CHANNELS.map((_, index) => bakeAuChannel(index, canon, lowerness, scale, anchors));
+}
+
+/**
+ * Bake a single channel. The head bakes channels lazily, the first time each one is
+ * actually used, so dragging an identity slider on a calm face costs nothing here.
+ */
+export function bakeAuChannel(
+  channelIndex: number,
+  canon: Float32Array,
+  lowerness: Float32Array,
+  scale: Float32Array,
+  anchors: AuAnchors,
+): SparseDelta {
   const n = lowerness.length;
   const acc = new Float32Array(n * 3);
   const touched = new Uint8Array(n);
-
-  return AU_CHANNELS.map((channel) => {
-    acc.fill(0);
-    touched.fill(0);
+  const channel = AU_CHANNELS[channelIndex];
+  {
     let count = 0;
 
     const apply = (field: AuField, side: number) => {
@@ -121,13 +133,13 @@ export function buildAuDeltas(
       k++;
     }
     return { indices, deltas };
-  });
+  }
 }
 
 /** out = rest + sum(activation[c] * delta[c]). */
 export function applyAuDeltas(
   rest: Float32Array,
-  channels: readonly SparseDelta[],
+  channels: ReadonlyArray<SparseDelta | null>,
   activations: ArrayLike<number>,
   out: Float32Array,
 ): void {
@@ -135,7 +147,9 @@ export function applyAuDeltas(
   for (let c = 0; c < channels.length; c++) {
     const a = activations[c];
     if (!a) continue;
-    const { indices, deltas } = channels[c];
+    const channel = channels[c];
+    if (!channel) continue;
+    const { indices, deltas } = channel;
     for (let k = 0; k < indices.length; k++) {
       const i = indices[k] * 3;
       out[i] += a * deltas[k * 3];

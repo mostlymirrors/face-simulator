@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Shareable state in the URL:  ?seed=k3x9&kind=goblin&params=noseSize:0.5,AU12L:0.3&emo=...
  *
  * `seed` + `kind` regenerate the face; `params` holds only what differs from that generated
@@ -6,6 +6,7 @@
  * read from a URL is treated as untrusted and sanitised. Pure functions.
  */
 import { generateIdentity, isFaceKind } from '../random/randomize';
+import { isLightingId } from '../render/lightingIds';
 import { clampParam } from './clamp';
 import { DEFAULT_EMOTION, sanitizeEmotion, type EmotionState } from './emotionState';
 import { IDENTITY_PARAMS, POSE_PARAMS, defaultValues, type ParamDef, type ParamValues } from './schema';
@@ -18,6 +19,8 @@ export interface AppState {
   identity: ParamValues;
   pose: ParamValues;
   emotion: EmotionState;
+  /** Lighting preset id; optional so older callers and links still work. */
+  lighting?: string;
 }
 
 const ALL_PARAMS: readonly ParamDef[] = [...IDENTITY_PARAMS, ...POSE_PARAMS];
@@ -64,6 +67,7 @@ export function encodeState(state: AppState): URLSearchParams {
   }
   if (e.speed !== d.speed) query.set('speed', String(Number(e.speed.toFixed(2))));
   if (e.alive) query.set('alive', '1');
+  if (state.lighting && state.lighting !== 'studio' && isLightingId(state.lighting)) query.set('light', state.lighting);
   return query;
 }
 
@@ -97,5 +101,6 @@ export function decodeState(query: URLSearchParams): AppState {
     alive: query.get('alive') === '1',
   });
 
-  return { seed: generated ? seed : '', kind, identity, pose, emotion };
+  const light = query.get('light');
+  return { seed: generated ? seed : '', kind, identity, pose, emotion, lighting: isLightingId(light) ? light : 'studio' };
 }

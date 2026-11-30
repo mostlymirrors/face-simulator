@@ -165,6 +165,19 @@ export class EyeRig {
   private eyes: EyeParts[] = [];
   private shape: EyeShape | null = null;
   private ballMaterial = new THREE.MeshPhysicalMaterial({ roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03 });
+  /**
+   * The wet layer: a slightly bulged, clear cap over the iris that contributes only its
+   * reflections (additive, black base), which is what makes an eye look moist.
+   */
+  private corneaMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0x000000,
+    roughness: 0.03,
+    clearcoat: 1,
+    clearcoatRoughness: 0.02,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
   private lidMaterial = new THREE.MeshPhysicalMaterial({
     roughness: 0.5,
     sheen: 0.6,
@@ -193,6 +206,17 @@ export class EyeRig {
 
     // Rotate so the sphere's +Y pole (texture top = pupil) looks out along +Z.
     const ballGeometry = new THREE.SphereGeometry(shape.radius, 48, 32).rotateX(Math.PI / 2);
+    // Cornea: a cap a little wider than the iris, pushed forward into a shallow dome. It
+    // stays under the lids (which sit at 1.075 x the eye radius).
+    const capAngle = Math.min(1.3, shape.irisAngle * 1.25);
+    const corneaGeometry = new THREE.SphereGeometry(shape.radius * 1.008, 32, 12, 0, Math.PI * 2, 0, capAngle).rotateX(Math.PI / 2);
+    const corneaPos = corneaGeometry.attributes.position;
+    for (let i = 0; i < corneaPos.count; i++) {
+      const z = corneaPos.getZ(i) / shape.radius;
+      const bulge = Math.max(0, (z - Math.cos(capAngle)) / (1 - Math.cos(capAngle)));
+      corneaPos.setZ(i, corneaPos.getZ(i) + shape.radius * 0.045 * bulge * bulge);
+    }
+    corneaGeometry.computeVertexNormals();
     const upperGeometry = lidGeometry(shape.radius * 1.075, shape.radius * 1.0, true);
     const lowerGeometry = lidGeometry(shape.radius * 1.075, shape.radius * 1.0, false);
 
@@ -202,6 +226,10 @@ export class EyeRig {
       const ball = new THREE.Mesh(ballGeometry, this.ballMaterial);
       ball.rotation.order = 'YXZ';
       ball.receiveShadow = true;
+      // The cornea is a child of the eyeball, so it follows the gaze.
+      const cornea = new THREE.Mesh(corneaGeometry, this.corneaMaterial);
+      cornea.renderOrder = 2;
+      ball.add(cornea);
 
       // Tilt raises the outer corner, so it mirrors between the two eyes.
       const lids = new THREE.Group();

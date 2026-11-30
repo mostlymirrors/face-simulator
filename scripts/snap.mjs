@@ -10,6 +10,7 @@
  *   --only=a,b       only shots whose name contains one of these strings
  *   --viewport=name  desktop | pixel8
  *   --q=N            mesh segments override
+ *   --bench          skip the screenshots; only the share-link check and CPU timings
  *
  * Exits non-zero if the page logged any error.
  */
@@ -40,7 +41,7 @@ const NUANCED = [...readFileSync(path.join(root, 'src/expression/emotions.nuance
 
 /** Reference sheets that are only shot on desktop, to keep the phone run short. */
 const DESKTOP_ONLY = new Set(['au', 'nuanced', 'nuanced250', 'emotionx', 'creature']);
-const GROUPS = ['au', 'combo', 'emotionx', 'nuanced', 'nuanced250', 'creature', 'creaturex'];
+const GROUPS = ['au', 'combo', 'emotionx', 'nuanced', 'nuanced250', 'creature', 'creaturex', 'render'];
 
 /** Each shot: a name and the calls to make on window.__face (run after a reset). */
 const SHOTS = [
@@ -124,6 +125,24 @@ const SHOTS = [
   { name: 'creaturex-crest-top', group: 'creaturex', steps: [['setParams', { crest: 1, scales: 1, skinHue: 100 }], ['setView', 'profile']] },
   { name: 'creaturex-horns-straight-front', group: 'creaturex', steps: [['setParams', { horns: 0.7, hornCurl: 0, headScale: 0.6 }], ['setView', 'front']] },
   { name: 'ui-randomizer-locks-open', steps: [['randomize', 'human', 'ui-1'], ['setView', 'front']], click: ['Locks'] },
+  // Lighting presets, skin and eye rendering, quality levels.
+  { name: 'render-horror-snarl', group: 'render', steps: [['setEmotion', 'neutral', 1, 2, 'snarling-rage', 1], ['setRender', { lighting: 'horror' }], ['setView', 'front']] },
+  { name: 'render-horror-goblin-glee', group: 'render', steps: [['randomize', 'goblin', 'goblin-a1'], ['setEmotion', 'neutral', 1, 2, 'maniacal-glee', 1], ['setRender', { lighting: 'horror' }], ['setView', 'threeQuarter']] },
+  { name: 'render-rim-fear-threequarter', group: 'render', steps: [['setEmotion', 'fear', 1, 1.5], ['setRender', { lighting: 'rim' }], ['setView', 'threeQuarter']] },
+  { name: 'render-rim-fiend-profile', group: 'render', steps: [['randomize', 'fiend', 'fiend-b2'], ['setRender', { lighting: 'rim' }], ['setView', 'profile']] },
+  { name: 'render-daylight-human', group: 'render', steps: [['randomize', 'human', 'human-b2'], ['setEmotion', 'happiness', 1, 1], ['setRender', { lighting: 'daylight' }], ['setView', 'threeQuarter']] },
+  { name: 'render-studio-human', group: 'render', steps: [['randomize', 'human', 'human-b2'], ['setEmotion', 'happiness', 1, 1], ['setView', 'threeQuarter']] },
+  { name: 'render-eyes-wet-closeup', group: 'render', steps: [['setParams', { gazeX: 0.5, gazeY: 0.2, AU5L: 0.6, AU5R: 0.6 }], ['focus', 'eyes', 0.3, 0.05]] },
+  { name: 'render-subsurface-0', group: 'render', steps: [['setRender', { subsurface: 0 }], ['setView', 'threeQuarter']] },
+  { name: 'render-subsurface-1', group: 'render', steps: [['setRender', { subsurface: 1 }], ['setView', 'threeQuarter']] },
+  { name: 'render-quality-low-grin', group: 'render', steps: [['setEmotion', 'happiness', 1, 2.5], ['setRender', { quality: 'low' }], ['focus', 'face']] },
+  { name: 'render-quality-ultra-grin', group: 'render', steps: [['setEmotion', 'happiness', 1, 2.5], ['setRender', { quality: 'ultra' }], ['focus', 'face']] },
+  { name: 'render-no-shadows', group: 'render', steps: [['setRender', { shadows: false, quality: 'high' }], ['setView', 'front']] },
+  // Clean view, sheet positions and the render folder: shot on both viewports.
+  { name: 'ui-hidden', steps: [['setEmotion', 'surprise', 1, 1.5], ['hideUi', true], ['setView', 'front']] },
+  { name: 'ui-sheet-peek', steps: [['setEmotion', 'happiness', 1, 1], ['sheet', 'peek'], ['setView', 'front']], settleMs: 400 },
+  { name: 'ui-sheet-tall', steps: [['setEmotion', 'happiness', 1, 1], ['sheet', 'tall'], ['setView', 'front']], settleMs: 400 },
+  { name: 'ui-render-folder-open', steps: [['setRender', { lighting: 'horror' }], ['setView', 'front']], click: ['Expression', 'Randomizer', 'Lighting & Render'] },
   // Alive mode, advanced deterministically: a few seconds in, and at the next closed blink.
   { name: 'alive-7s-on-happiness', group: 'combo', steps: [['setEmotion', 'happiness', 0.6, 1], ['alive', 7], ['focus', 'face']] },
   { name: 'alive-mid-blink', group: 'combo', steps: [['alive', 1, true], ['focus', 'face']] },
@@ -181,8 +200,10 @@ const SHOTS = [
 ];
 
 function selectShots() {
+  // --bench: no screenshots, just the share-link check and the CPU timings.
+  if (flag('bench')) return [];
   let shots = SHOTS;
-  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui|rig|combo|emotion|blend|random|creaturex)-/.test(s.name));
+  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui|rig|combo|emotion|blend|random|creaturex|render)-/.test(s.name));
   const only = option('only');
   if (only) {
     const needles = only.split(',');
@@ -221,7 +242,7 @@ async function contactSheet(browser, viewport, shots, suffix) {
 async function main() {
   const allShots = selectShots();
   const viewports = selectViewports();
-  if (!flag('quick') && !option('only') && !option('viewport')) await rm(outDir, { recursive: true, force: true });
+  if (!flag('quick') && !flag('bench') && !option('only') && !option('viewport')) await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
 
   const server = await createServer({ root, logLevel: 'error', server: { port: 5199, strictPort: false } });
@@ -300,7 +321,9 @@ async function main() {
           await toggle.click();
           await page.waitForTimeout(350);
         }
-        if (toggles.length) await page.evaluate(() => window.__face.settle());
+        // Sheet resizes are CSS transitions; wait them out, then re-frame and redraw.
+        if (shot.settleMs) await page.waitForTimeout(shot.settleMs);
+        if (toggles.length || shot.settleMs) await page.evaluate(() => window.__face.settle());
         await page.screenshot({ path: path.join(outDir, viewport.name, `${shot.name}.png`) });
         for (const toggle of toggles.reverse()) {
           await toggle.click();
@@ -344,6 +367,26 @@ async function main() {
           errorCount++;
           log.push(`[${viewport.name}] SHARE LINK MISMATCH: share-original.png and share-reloaded.png differ (${shareQuery})`);
         } else log.push(`[${viewport.name}] share link reproduced the face exactly: ?${shareQuery}`);
+      }
+      // CPU timings per quality level. Headless rendering says nothing about GPU speed, but
+      // the JavaScript cost of posing and rebuilding the face is real. The phone viewport
+      // runs with the CPU throttled 4x as a pessimistic stand-in for a handset.
+      if (!option('only') && !q) {
+        const throttle = viewport.mobile ? 4 : 1;
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
+        for (const quality of ['low', 'medium', 'high', 'ultra']) {
+          const result = await page.evaluate(async (id) => {
+            const api = window.__face;
+            api.reset();
+            api.setRender({ quality: id });
+            await api.settle();
+            return api.bench();
+          }, quality);
+          log.push(`[${viewport.name}] bench (cpu x${throttle} slower) ${quality}: ${JSON.stringify(result)}`);
+        }
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        await page.evaluate(() => window.__face.reset());
       }
       await context.close();
       const general = shots.filter((s) => !s.group);

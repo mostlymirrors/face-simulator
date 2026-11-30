@@ -7,6 +7,8 @@ import { VIEWS, type ViewName } from '../camera/views';
 import { BASE_EMOTIONS } from '../expression/emotions.base';
 import { NUANCED_EMOTIONS } from '../expression/emotions.nuanced';
 import { HUMANOID_KINDS } from '../random/archetypes';
+import { LIGHTING_PRESETS } from '../render/lighting';
+import { QUALITY_OPTIONS } from '../render/quality';
 import { EMOTION_LIMITS, blendAfterBaseChange, type EmotionState } from '../state/emotionState';
 import { GROUPS, POSE_GROUPS } from '../state/schema';
 import type { ParamStore } from '../state/store';
@@ -23,7 +25,22 @@ export interface RandomizerUi {
   locks: Record<string, boolean>;
 }
 
+/** State the Lighting & Render panel is bound to. */
+export interface RenderUi {
+  lighting: string;
+  /** 'auto' or a quality level id. */
+  quality: string;
+  shadows: boolean;
+  /** 0..1 fake subsurface warmth. */
+  subsurface: number;
+  /** Read-only: measured frames per second while the face is animating. */
+  fps: number;
+  /** Read-only: the quality level actually in use (matters when quality is 'auto'). */
+  active: string;
+}
+
 export interface PaneActions {
+  renderSettingsChanged(): void;
   randomHuman(): void;
   randomHumanoid(): void;
   randomExpression(): void;
@@ -111,6 +128,7 @@ export function createControlPanel(
   poseStore: ParamStore,
   emotion: EmotionState,
   randomizer: RandomizerUi,
+  render: RenderUi,
   actions: PaneActions,
 ): ControlPanel {
   const pane = new Pane({ container, title: 'Face Simulator' });
@@ -180,6 +198,19 @@ export function createControlPanel(
     camera.addButton({ title: preset.label }).on('click', () => actions.setView(name as ViewName));
   }
   camera.addButton({ title: 'Reset view' }).on('click', () => actions.setView('front'));
+
+  const look = pane.addFolder({ title: 'Lighting & Render', expanded: false });
+  const renderChanged = () => actions.renderSettingsChanged();
+  look
+    .addBinding(render, 'lighting', { label: 'Lighting', options: Object.fromEntries(LIGHTING_PRESETS.map((p) => [p.label, p.id])) })
+    .on('change', renderChanged);
+  look.addBinding(render, 'subsurface', { label: 'Skin warmth', min: 0, max: 1, step: 0.01 }).on('change', renderChanged);
+  look
+    .addBinding(render, 'quality', { label: 'Quality', options: Object.fromEntries(QUALITY_OPTIONS.map((q) => [q.label, q.id])) })
+    .on('change', renderChanged);
+  look.addBinding(render, 'shadows', { label: 'Shadows' }).on('change', renderChanged);
+  look.addBinding(render, 'active', { label: 'In use', readonly: true, interval: 500 });
+  look.addBinding(render, 'fps', { label: 'Frames / sec', readonly: true, interval: 500, format: (v: number) => v.toFixed(0) });
 
   return { pane, folders: { identity, expression, camera } };
 }
