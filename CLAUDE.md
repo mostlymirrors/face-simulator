@@ -73,9 +73,11 @@ src/expression/  aus.ts DATA: every FACS Action Unit (fields, rig contributions,
 src/random/      rng.ts seeded RNG; archetypes.ts DATA: humanoid archetypes as slider ranges;
                  randomize.ts: generateIdentity(seed, kind), locks, mutate, randomExpression (pure)
 src/state/       schema.ts (every slider as data), clamp.ts, store.ts, emotionState.ts;
-                 urlState.ts: share-link encode / decode (pure); (later) presets
+                 urlState.ts: share-link encode / decode (pure);
+                 presets.ts: JSON face files + preset store over localStorage (pure, storage injected)
 src/ui/          pane.ts Tweakpane panels generated from the schema; mobileSheet.ts (bottom sheet
-                 with peek / half / tall stops); hideUi.ts (H key, double tap, corner button)
+                 with peek / half / tall stops); hideUi.ts (H key, double tap, corner button);
+                 io.ts (downloads, file picker, PNG capture)
 src/camera/      controls.ts free-orbit camera (no pole lock), views.ts preset views as data
 src/render/      renderer; lighting.ts DATA: lighting presets (ids mirrored in lightingIds.ts);
                  skinMaterial.ts (wrinkles, scales, fake subsurface); wrinkleMaps.ts;
@@ -160,6 +162,17 @@ Randomizer and sharing:
   expression, opens its link in a fresh page, and fails unless the render is pixel-identical.
   Anything that affects the picture but is not in the link (or not applied at startup) breaks it.
 - Locks are per identity group plus 'expression'; they are UI state and are not shared.
+- Generated values (faces, mutations, random expressions) are snapped to the slider step with
+  `snapParam`. The panel rounds to the step when it displays a value; if generation were not
+  already on the step, showing a face would change it and bloat its link with every slider.
+- Refreshing the panel after a programmatic seed change makes the Seed box fire a change event.
+  `seedEdited` ignores a seed equal to `appliedSeed`; without that, loading a preset regenerates
+  the face from its seed and silently discards manual edits. Set `appliedSeed` wherever code
+  sets `randomizer.seed`.
+- Presets and exported files share one JSON format (`FaceFile`); loading goes through
+  `parseState`, which sanitises like a URL. localStorage access lives only in `presets.ts` and
+  never throws. `npm run snap` ends with a persistence check (preset, export / import, PNG,
+  reload) that requires pixel-identical renders.
 
 Performance rules (measured with `npm run snap -- --bench`; numbers are JS cost only):
 - Posing must stay a few ms: about 2 ms at High on desktop, about 6.5 ms at Medium with the CPU
@@ -199,6 +212,7 @@ Performance rules (measured with `npm run snap -- --bench`; numbers are JS cost 
 - [x] Phase 5: emotion layer (8 base + 45 nuanced recipes), intensity, blend, transitions, alive mode
 - [x] Phase 6: seeded randomizer, 9 humanoid kinds, horns / tusks / crest / scales, locks, share links
 - [x] Phase 7: lighting presets, wet eyes, skin warmth, adaptive quality, bottom sheet, hide-UI
-- [ ] Phase 8: presets, export / import, screenshot, GitHub Pages deploy
+- [x] Phase 8: presets, JSON export / import, PNG screenshot, GitHub Pages workflow
+      (workflow is committed; pushing and enabling Pages need the owner's go-ahead)
 
 Remote: `origin` = github.com/mostlymirrors/face-simulator. Do not push or deploy without asking.

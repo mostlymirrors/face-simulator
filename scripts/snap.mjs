@@ -143,6 +143,7 @@ const SHOTS = [
   { name: 'ui-sheet-peek', steps: [['setEmotion', 'happiness', 1, 1], ['sheet', 'peek'], ['setView', 'front']], settleMs: 400 },
   { name: 'ui-sheet-tall', steps: [['setEmotion', 'happiness', 1, 1], ['sheet', 'tall'], ['setView', 'front']], settleMs: 400 },
   { name: 'ui-render-folder-open', steps: [['setRender', { lighting: 'horror' }], ['setView', 'front']], click: ['Expression', 'Randomizer', 'Lighting & Render'] },
+  { name: 'ui-presets-folder-open', steps: [['randomize', 'human', 'ui-2'], ['savePreset', 'Uncle Mort'], ['savePreset', 'Aunt Gristle'], ['setView', 'front']], click: ['Expression', 'Randomizer', 'Presets & Export'], cleanup: ['Uncle Mort', 'Aunt Gristle'] },
   // Alive mode, advanced deterministically: a few seconds in, and at the next closed blink.
   { name: 'alive-7s-on-happiness', group: 'combo', steps: [['setEmotion', 'happiness', 0.6, 1], ['alive', 7], ['focus', 'face']] },
   { name: 'alive-mid-blink', group: 'combo', steps: [['alive', 1, true], ['focus', 'face']] },
@@ -329,6 +330,8 @@ async function main() {
           await toggle.click();
           await page.waitForTimeout(350);
         }
+        // Presets a shot saved must not leak into later shots.
+        if (shot.cleanup) await page.evaluate((names) => names.forEach((n) => window.__face.deletePreset(n)), shot.cleanup);
       }
       // Share-link check: build a random creature with an expression and a manual edit,
       // open its link in a fresh page, and require the two renders to be pixel-identical.
@@ -368,6 +371,72 @@ async function main() {
           log.push(`[${viewport.name}] SHARE LINK MISMATCH: share-original.png and share-reloaded.png differ (${shareQuery})`);
         } else log.push(`[${viewport.name}] share link reproduced the face exactly: ?${shareQuery}`);
       }
+      // Persistence check: a preset, an exported file and the PNG button must all reproduce
+      // the same face. The preset must also still be there after the page is reloaded.
+      if (!option('only')) {
+        const clip = viewport.mobile ? { x: 0, y: 0, width: viewport.width, height: 430 } : { x: 0, y: 0, width: 1100, height: viewport.height };
+        const fail = (message) => {
+          errorCount++;
+          log.push(`[${viewport.name}] PERSISTENCE: ${message}`);
+        };
+        const shoot = async (target) => {
+          await target.evaluate(async () => {
+            window.__face.setView('threeQuarter');
+            await window.__face.settle();
+          });
+          return target.screenshot({ clip });
+        };
+        const exported = await page.evaluate(async () => {
+          const api = window.__face;
+          api.reset();
+          api.randomize('fiend', 'persist-check');
+          api.setEmotion('anger', 1.1, 1.8, 'sneer', 0.6);
+          api.setParams({ horns: 0.9, AU2L: 0.4 });
+          api.setRender({ lighting: 'horror' });
+          return { json: api.exportJson(), saved: api.savePreset('snap check') };
+        });
+        if (!exported.saved) fail('savePreset returned false');
+        const original = await shoot(page);
+        await writeFile(path.join(outDir, viewport.name, 'persist-original.png'), original);
+
+        const blank = await (async () => {
+          await page.evaluate(() => window.__face.reset());
+          return shoot(page);
+        })();
+        if (blank.equals(original)) fail('reset did not change the picture, so the check proves nothing');
+
+        if (!(await page.evaluate(() => window.__face.loadPreset('snap check')))) fail('loadPreset returned false');
+        if (!(await shoot(page)).equals(original)) fail('loading the preset did not reproduce the face');
+
+        await page.evaluate(() => window.__face.reset());
+        if (!(await page.evaluate((json) => window.__face.importJson(json), exported.json))) fail('importJson returned false');
+        if (!(await shoot(page)).equals(original)) fail('importing the exported JSON did not reproduce the face');
+        if (await page.evaluate(() => window.__face.importJson('{"app":"something-else"}'))) fail('importJson accepted a foreign file');
+        if (await page.evaluate(() => window.__face.importJson('not json at all'))) fail('importJson accepted garbage');
+
+        // The PNG button's output: must be a real image the size of the canvas.
+        const dataUrl = await page.evaluate(() => window.__face.screenshotDataUrl());
+        const png = Buffer.from(dataUrl.split(',')[1] ?? '', 'base64');
+        await writeFile(path.join(outDir, viewport.name, 'export-screenshot.png'), png);
+        const isPng = png.length > 5000 && png.subarray(1, 4).toString() === 'PNG';
+        if (!isPng) fail('screenshot is not a PNG');
+        else if (png.readUInt32BE(16) !== viewport.width || png.readUInt32BE(20) !== viewport.height) {
+          fail(`screenshot is ${png.readUInt32BE(16)}x${png.readUInt32BE(20)}, expected ${viewport.width}x${viewport.height}`);
+        }
+
+        // Presets live in localStorage: a new page in the same browser profile must see it.
+        const later = await context.newPage();
+        await later.goto(`${baseUrl}?snap=1${q ? `&q=${q}` : ''}`);
+        await later.waitForFunction(() => window.__face?.ready === true, null, { timeout: 60_000 });
+        if (!(await later.evaluate(() => window.__face.loadPreset('snap check')))) fail('the preset did not survive a page reload');
+        else if (!(await shoot(later)).equals(original)) fail('the preset loaded after a reload does not match');
+        if (!(await later.evaluate(() => window.__face.deletePreset('snap check')))) fail('deletePreset returned false');
+        if (await later.evaluate(() => window.__face.loadPreset('snap check'))) fail('the preset still loads after being deleted');
+        await later.close();
+        await page.evaluate(() => window.__face.reset());
+        log.push(`[${viewport.name}] persistence check finished (preset, JSON export / import, PNG, reload)`);
+      }
+
       // CPU timings per quality level. Headless rendering says nothing about GPU speed, but
       // the JavaScript cost of posing and rebuilding the face is real. The phone viewport
       // runs with the CPU throttled 4x as a pessimistic stand-in for a handset.

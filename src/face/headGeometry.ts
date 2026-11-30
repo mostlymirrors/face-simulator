@@ -321,6 +321,11 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
     if (py > bounds.maxY) bounds.maxY = py;
     if (py < bounds.minY) bounds.minY = py;
   }
+  // Horns and crest are separate meshes that rise above the skull.
+  const { horns, hornCurl, crest } = identity.extras;
+  const hornRise = horns > 0.02 ? (0.25 + 0.55 * horns) * (0.85 - 0.35 * hornCurl) : 0;
+  const crestRise = crest > 0.02 ? 0.3 * crest : 0;
+  bounds.maxY += Math.max(hornRise, crestRise) * scale;
   // Leave room for the ears, which are separate meshes.
   bounds.halfWidth += 0.22 * identity.ear.size * Math.max(0.3, Math.sin(Math.max(0, identity.ear.angle))) * scale;
 

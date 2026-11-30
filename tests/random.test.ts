@@ -75,8 +75,10 @@ describe('generateIdentity', () => {
         const v = generateIdentity(`arch-${n}`, archetype.id);
         for (const [id, range] of Object.entries(archetype.ranges)) {
           const [lo, hi] = typeof range === 'number' ? [range, range] : range;
-          expect(v[id], `${archetype.id}: ${id}`).toBeGreaterThanOrEqual(lo - 1e-9);
-          expect(v[id], `${archetype.id}: ${id}`).toBeLessThanOrEqual(hi + 1e-9);
+          // Values are snapped to the slider step, so they may sit half a step outside.
+          const slack = PARAM_BY_ID.get(id)!.step / 2 + 1e-9;
+          expect(v[id], `${archetype.id}: ${id}`).toBeGreaterThanOrEqual(lo - slack);
+          expect(v[id], `${archetype.id}: ${id}`).toBeLessThanOrEqual(hi + slack);
         }
       }
     }

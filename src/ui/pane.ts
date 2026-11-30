@@ -40,6 +40,13 @@ export interface RenderUi {
 }
 
 export interface PaneActions {
+  presetNames(): string[];
+  savePreset(): void;
+  loadPreset(): void;
+  deletePreset(): void;
+  exportJson(): void;
+  importJson(): void;
+  screenshot(): void;
   renderSettingsChanged(): void;
   randomHuman(): void;
   randomHumanoid(): void;
@@ -58,6 +65,18 @@ export interface ControlPanel {
   pane: Pane;
   /** Folders by name, so later phases can add their own sections. */
   folders: { identity: FolderApi; expression: FolderApi; camera: FolderApi };
+  /** Rebuild the saved-presets dropdown after the list changed. */
+  refreshPresets(): void;
+}
+
+/** State the Presets & Export panel is bound to. */
+export interface PresetsUi {
+  /** Name typed for the next save. */
+  name: string;
+  /** Preset chosen in the dropdown. */
+  selected: string;
+  /** Read-only: the result of the last action ("Saved", "Storage unavailable", ...). */
+  status: string;
 }
 
 /** "AU12L" <-> "AU12R", "blinkL" <-> "blinkR"; null for anything without a twin. */
@@ -129,6 +148,7 @@ export function createControlPanel(
   emotion: EmotionState,
   randomizer: RandomizerUi,
   render: RenderUi,
+  presets: PresetsUi,
   actions: PaneActions,
 ): ControlPanel {
   const pane = new Pane({ container, title: 'Face Simulator' });
@@ -212,5 +232,27 @@ export function createControlPanel(
   look.addBinding(render, 'active', { label: 'In use', readonly: true, interval: 500 });
   look.addBinding(render, 'fps', { label: 'Frames / sec', readonly: true, interval: 500, format: (v: number) => v.toFixed(0) });
 
-  return { pane, folders: { identity, expression, camera } };
+  // Presets, files and screenshots.
+  const files = pane.addFolder({ title: 'Presets & Export', expanded: false });
+  files.addBinding(presets, 'name', { label: 'Preset name' });
+  files.addButton({ title: 'Save preset' }).on('click', () => actions.savePreset());
+  // The dropdown's options change as presets are saved and deleted, and Tweakpane fixes
+  // a list's options at creation, so the binding is rebuilt in place each time.
+  let savedList: { dispose(): void } | null = null;
+  const refreshPresets = () => {
+    savedList?.dispose();
+    const names = actions.presetNames();
+    if (!names.includes(presets.selected)) presets.selected = names[0] ?? '';
+    const options = names.length ? Object.fromEntries(names.map((n) => [n, n])) : { '(none saved yet)': '' };
+    savedList = files.addBinding(presets, 'selected', { label: 'Saved', options, index: 2 });
+  };
+  refreshPresets();
+  files.addButton({ title: 'Load preset' }).on('click', () => actions.loadPreset());
+  files.addButton({ title: 'Delete preset' }).on('click', () => actions.deletePreset());
+  files.addButton({ title: 'Export JSON file' }).on('click', () => actions.exportJson());
+  files.addButton({ title: 'Import JSON file' }).on('click', () => actions.importJson());
+  files.addButton({ title: 'Save PNG screenshot' }).on('click', () => actions.screenshot());
+  files.addBinding(presets, 'status', { label: 'Status', readonly: true, interval: 300 });
+
+  return { pane, folders: { identity, expression, camera }, refreshPresets };
 }

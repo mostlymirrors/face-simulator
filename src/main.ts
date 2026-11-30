@@ -13,13 +13,15 @@ import { ExpressionAnimator } from './expression/transition';
 import { applyLocks, generateIdentity, isFaceKind, mutateIdentity, pickHumanoidKind, randomExpression } from './random/randomize';
 import { randomSeedString } from './random/rng';
 import { DEFAULT_EMOTION, sanitizeEmotion, type EmotionState } from './state/emotionState';
-import { cleanSeed, decodeState, encodeState } from './state/urlState';
+import { MAX_IMPORT_BYTES, browserStorage, cleanPresetName, createPresetStore, exportText, importText } from './state/presets';
+import { cleanSeed, decodeState, encodeState, type AppState } from './state/urlState';
+import { downloadText, fileStem, pickTextFile, savePng } from './ui/io';
 import { IDENTITY_PARAMS, POSE_PARAMS } from './state/schema';
 import { ParamStore } from './state/store';
 import { installTestApi } from './testApi';
 import { createHideUi } from './ui/hideUi';
 import { createMobileSheet, type SheetState } from './ui/mobileSheet';
-import { createControlPanel, type RandomizerUi, type RenderUi } from './ui/pane';
+import { createControlPanel, type PresetsUi, type RandomizerUi, type RenderUi } from './ui/pane';
 
 const query = new URLSearchParams(location.search);
 /** Snapshot mode: deterministic, no idle animation, instant camera moves. */
@@ -149,8 +151,15 @@ function emotionChanged(): void {
 
 const lockedGroups = (): Set<string> => new Set(Object.keys(randomizer.locks).filter((g) => randomizer.locks[g]));
 
+/**
+ * The seed the app itself last put in the Seed box. Refreshing the panel after a programmatic
+ * change makes the box report an edit; only a seed that differs from this one was typed.
+ */
+let appliedSeed = initial.seed;
+
 /** Generate a face for a seed and kind, leaving locked groups as they are. */
 function generateFace(seed: string, kind: string): void {
+  appliedSeed = seed;
   randomizer.seed = seed;
   randomizer.kind = kind;
   store.setMany(applyLocks(IDENTITY_PARAMS, store.values, generateIdentity(seed, kind), lockedGroups()));
@@ -180,7 +189,10 @@ function mutateFace(): void {
 /** The seed box was edited: rebuild the face that seed stands for. */
 function seedEdited(): void {
   const seed = cleanSeed(randomizer.seed);
+  // Not typed by the user: the app set this seed itself (random button, preset, import).
+  if (seed === appliedSeed) return;
   if (seed === '') {
+    appliedSeed = '';
     randomizer.seed = '';
     scheduleUrlUpdate();
     return;
@@ -197,6 +209,98 @@ async function copyShareLink(): Promise<boolean> {
     // Clipboard access can be refused; the link is still in the address bar.
     return false;
   }
+}
+
+// ---- presets, files, screenshots --------------------------------------------------------
+
+const presetStore = createPresetStore(browserStorage);
+const presetsUi: PresetsUi = { name: '', selected: '', status: presetStore.names().length ? '' : 'No presets yet' };
+
+/** Everything that defines the picture, as one value. */
+function currentState(): AppState {
+  return {
+    seed: randomizer.seed,
+    kind: randomizer.kind,
+    identity: store.snapshot(),
+    pose: poseStore.snapshot(),
+    emotion: { ...emotion },
+    lighting: renderUi.lighting,
+  };
+}
+
+/** Replace the whole face with a loaded state (preset or imported file). */
+function applyState(state: AppState, instant = snapMode): void {
+  appliedSeed = state.seed;
+  randomizer.seed = state.seed;
+  randomizer.kind = state.kind;
+  store.setMany(state.identity);
+  poseStore.setMany(state.pose);
+  Object.assign(emotion, state.emotion);
+  renderUi.lighting = state.lighting ?? 'studio';
+  renderSettingsChanged();
+  emotionChanged();
+  if (instant) animator.snap();
+  panel.pane.refresh();
+}
+
+function savePreset(): boolean {
+  const name = cleanPresetName(presetsUi.name);
+  if (name === '') {
+    presetsUi.status = 'Type a preset name first';
+    return false;
+  }
+  const saved = presetStore.save(name, currentState());
+  presetsUi.status = saved ? `Saved "${name}"` : 'Could not save: browser storage is unavailable or full';
+  if (saved) {
+    presetsUi.selected = name;
+    panel.refreshPresets();
+  }
+  return saved;
+}
+
+function loadPreset(): boolean {
+  const state = presetsUi.selected ? presetStore.load(presetsUi.selected) : null;
+  if (!state) {
+    presetsUi.status = presetsUi.selected ? 'That preset could not be read' : 'No preset selected';
+    return false;
+  }
+  applyState(state);
+  presetsUi.status = `Loaded "${presetsUi.selected}"`;
+  return true;
+}
+
+function deletePreset(): boolean {
+  const name = presetsUi.selected;
+  const removed = name !== '' && presetStore.remove(name);
+  presetsUi.status = removed ? `Deleted "${name}"` : 'Nothing to delete';
+  if (removed) panel.refreshPresets();
+  return removed;
+}
+
+function importJsonText(text: string): boolean {
+  const result = importText(text);
+  if (!result.ok) {
+    presetsUi.status = result.reason;
+    return false;
+  }
+  applyState(result.state);
+  presetsUi.status = 'Imported';
+  return true;
+}
+
+async function importJsonFile(): Promise<void> {
+  const picked = await pickTextFile(MAX_IMPORT_BYTES);
+  if (picked === null) return;
+  if ('error' in picked) presetsUi.status = picked.error;
+  else importJsonText(picked.text);
+}
+
+/** Draw the current state right now (the canvas must be fresh when it is captured). */
+function renderNow(): void {
+  rebuildIfNeeded();
+  updateInset();
+  view.update(1);
+  renderer.render(scene, view.camera);
 }
 
 /**
@@ -308,7 +412,21 @@ function frame(now: number): void {
 const hideUi = createHideUi(canvas, document.getElementById('ui-toggle') as HTMLElement, () => updateInset());
 const sheet = createMobileSheet(sheetElement, document.getElementById('sheet-handle') as HTMLElement, () => updateInset());
 
-const panel = createControlPanel(panelElement, store, poseStore, emotion, randomizer, renderUi, {
+const panel = createControlPanel(panelElement, store, poseStore, emotion, randomizer, renderUi, presetsUi, {
+  presetNames: () => presetStore.names(),
+  savePreset,
+  loadPreset,
+  deletePreset,
+  exportJson: () => {
+    downloadText(fileStem(randomizer.kind, randomizer.seed) + '.json', exportText(currentState()));
+    presetsUi.status = 'Exported';
+  },
+  importJson: () => void importJsonFile(),
+  screenshot: () => {
+    void savePng(canvas, renderNow, fileStem(randomizer.kind, randomizer.seed) + '.png').then((saved) => {
+      presetsUi.status = saved ? 'Screenshot saved' : 'Screenshot failed';
+    });
+  },
   renderSettingsChanged,
   emotionChanged,
   setView: (name) => view.setView(name),
@@ -417,6 +535,7 @@ installTestApi({
     return { segments, vertices: head.data.base.vertexCount, poseMs: Number(poseMs.toFixed(2)), buildMs: Number(buildMs.toFixed(1)) };
   },
   reset: () => {
+    appliedSeed = '';
     hideUi.set(false);
     if (sheet.state !== 'half') sheet.setState('half');
     if (renderUi.lighting !== 'studio' || renderUi.quality !== 'auto' || !renderUi.shadows || renderUi.subsurface !== 0.6) {
@@ -465,11 +584,24 @@ installTestApi({
     poseDirty = true;
     return true;
   },
-  renderNow: () => {
-    rebuildIfNeeded();
-    updateInset();
-    view.update(1);
-    renderer.render(scene, view.camera);
+  renderNow,
+  savePreset: (name) => {
+    presetsUi.name = name;
+    return savePreset();
+  },
+  loadPreset: (name) => {
+    presetsUi.selected = name;
+    return loadPreset();
+  },
+  deletePreset: (name) => {
+    presetsUi.selected = name;
+    return deletePreset();
+  },
+  exportJson: () => exportText(currentState()),
+  importJson: (text) => importJsonText(text),
+  screenshotDataUrl: () => {
+    renderNow();
+    return canvas.toDataURL('image/png');
   },
   info: () => ({
     segments,

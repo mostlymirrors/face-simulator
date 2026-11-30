@@ -1,10 +1,10 @@
-/**
+﻿/**
  * Seeded generation of faces and expressions. Pure functions: the same seed and kind
  * always produce the same values, on every device.
  */
 import { BASE_EMOTIONS } from '../expression/emotions.base';
 import { NUANCED_EMOTIONS } from '../expression/emotions.nuanced';
-import { clampParam } from '../state/clamp';
+import { snapParam } from '../state/clamp';
 import { IDENTITY_PARAMS, POSE_PARAMS, type ParamDef, type ParamValues } from '../state/schema';
 import { ARCHETYPES, CHAOS_ID, HUMANOID_KINDS } from './archetypes';
 import { createRng, type Rng } from './rng';
@@ -65,7 +65,7 @@ export function generateIdentity(seed: string | number, kind: FaceKind): ParamVa
     }
     // Integer-stepped sliders (cyclops) are switches.
     if (def.step >= 1 && def.max - def.min === 1) value = value >= 0.5 ? 1 : 0;
-    out[def.id] = clampParam(def, value);
+    out[def.id] = snapParam(def, value);
   }
   return out;
 }
@@ -101,9 +101,7 @@ export function mutateIdentity(
     const value = current[def.id] ?? def.default;
     // Switches and absent creature parts stay as they are: a nudge should not grow horns.
     const frozen = lockedGroups.has(def.group) || def.step >= 1 || (def.group === 'creature' && value === 0);
-    // Rounded to the precision share links carry, so a mutated face survives a link exactly.
-    const nudged = Math.round((value + rng.gaussian() * amount * (def.max - def.min)) * 1000) / 1000;
-    out[def.id] = frozen ? value : clampParam(def, nudged);
+    out[def.id] = frozen ? value : snapParam(def, value + rng.gaussian() * amount * (def.max - def.min));
   }
   return out;
 }
@@ -132,11 +130,13 @@ export function randomExpression(seed: string | number): RandomExpression {
     if (rng.chance(0.6)) pose[rng.pick(offsets).id] = rng.range(0.2, 0.6);
   }
   pose.gazeX = rng.chance(0.4) ? rng.range(-0.6, 0.6) : 0;
+  for (const def of POSE_PARAMS) pose[def.id] = snapParam(def, pose[def.id]);
+  const round2 = (v: number) => Math.round(v * 100) / 100;
   return {
     base: rng.chance(0.85) ? rng.pick(bases).id : 'neutral',
     nuanced: useNuanced ? rng.pick(nuanced).id : 'none',
-    blend: useNuanced ? rng.range(0.4, 1) : 1,
-    intensity: rng.range(0.8, 1.3),
+    blend: useNuanced ? round2(rng.range(0.4, 1)) : 1,
+    intensity: round2(rng.range(0.8, 1.3)),
     pose,
   };
 }

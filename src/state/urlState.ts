@@ -56,7 +56,8 @@ export function encodeState(state: AppState): URLSearchParams {
     const value = state.identity[def.id] ?? state.pose[def.id] ?? def.default;
     // Anything not exactly the generated value is written out, even a tiny nudge; values
     // are stored to 3 decimals, far finer than any slider step.
-    if (value !== baseline[def.id]) parts.push(`${def.id}:${formatValue(def, value)}`);
+    // (The comparison allows for binary rounding noise, nothing more.)
+    if (Math.abs(value - baseline[def.id]) > 1e-6) parts.push(`${def.id}:${formatValue(def, value)}`);
   }
   if (parts.length) query.set('params', parts.join(','));
 

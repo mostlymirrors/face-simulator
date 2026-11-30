@@ -18,6 +18,12 @@ export interface TestHooks {
   hideUi?(hidden: boolean): boolean;
   sheet?(state: string): boolean;
   bench?(): Record<string, number>;
+  savePreset?(name: string): boolean;
+  loadPreset?(name: string): boolean;
+  deletePreset?(name: string): boolean;
+  exportJson?(): string;
+  importJson?(text: string): boolean;
+  screenshotDataUrl?(): string;
   reset?(): boolean;
   focus?(part: string, yaw: number, pitch: number): boolean;
   alive?(seconds: number, untilBlink: boolean): boolean;
@@ -46,6 +52,14 @@ export interface FaceTestApi {
   sheet(state: string): boolean;
   /** CPU cost of one expression update and one identity rebuild, in ms. */
   bench(): Record<string, number>;
+  savePreset(name: string): boolean;
+  loadPreset(name: string): boolean;
+  deletePreset(name: string): boolean;
+  /** The JSON document Export would write. */
+  exportJson(): string;
+  importJson(text: string): boolean;
+  /** The canvas as a PNG data URL, exactly as the screenshot button captures it. */
+  screenshotDataUrl(): string;
   reset(): boolean;
   /** Close-up of 'eyes' or 'mouth' from the given angles (radians). */
   focus(part: string, yaw?: number, pitch?: number): boolean;
@@ -79,6 +93,12 @@ export function installTestApi(hooks: TestHooks): void {
     hideUi: (hidden) => hooks.hideUi?.(hidden) ?? false,
     sheet: (state) => hooks.sheet?.(state) ?? false,
     bench: () => hooks.bench?.() ?? {},
+    savePreset: (name) => hooks.savePreset?.(name) ?? false,
+    loadPreset: (name) => hooks.loadPreset?.(name) ?? false,
+    deletePreset: (name) => hooks.deletePreset?.(name) ?? false,
+    exportJson: () => hooks.exportJson?.() ?? '',
+    importJson: (text) => hooks.importJson?.(text) ?? false,
+    screenshotDataUrl: () => hooks.screenshotDataUrl?.() ?? '',
     reset: () => hooks.reset?.() ?? false,
     focus: (part, yaw = 0, pitch = 0) => hooks.focus?.(part, yaw, pitch) ?? false,
     alive: (seconds, untilBlink = false) => hooks.alive?.(seconds, untilBlink) ?? false,

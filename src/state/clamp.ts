@@ -1,4 +1,4 @@
-import { type ParamDef, type ParamValues } from './schema';
+﻿import { type ParamDef, type ParamValues } from './schema';
 
 /** Force a value into a parameter's range. Non-numbers and NaN fall back to the default. */
 export function clampParam(def: ParamDef, value: unknown): number {
@@ -17,6 +17,18 @@ export function sanitizeValues(defs: readonly ParamDef[], input: unknown): Param
     out[def.id] = Object.prototype.hasOwnProperty.call(source, def.id) ? clampParam(def, source[def.id]) : def.default;
   }
   return out;
+}
+
+/**
+ * Clamp, then round to the parameter's slider step. Generated values are snapped like this
+ * so that they are exactly what the slider will show: the panel rounds to the step anyway,
+ * and a face must not change (or its share link grow) just because the panel displayed it.
+ */
+export function snapParam(def: ParamDef, value: unknown): number {
+  const clamped = clampParam(def, value);
+  const steps = Math.round((clamped - def.min) / def.step);
+  // toFixed removes binary noise such as 0.30000000000000004.
+  return clampParam(def, Number((def.min + steps * def.step).toFixed(6)));
 }
 
 /** Position of a value within its range, 0..1. */
