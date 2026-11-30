@@ -1,14 +1,16 @@
-/** The assembled head: skin mesh plus the separate parts that ride on it. */
+﻿/** The assembled head: skin mesh plus the separate parts that ride on it. */
 import * as THREE from 'three';
 import type { ParamValues } from '../state/schema';
 import { createEars } from './ears';
 import { EyeRig } from './eyes';
 import { computeHead, type HeadData } from './headGeometry';
 import type { Vec3 } from './headShape';
+import type { ExpressionState } from '../expression/evaluate';
+import { applyAuDeltas, buildAuDeltas, type SparseDelta } from './auDeltas';
 import { resolveIdentity } from './identity';
 import { applyJaw } from './jaw';
 import { MouthRig } from './mouthParts';
-import { NEUTRAL_POSE, type RigPose } from './pose';
+import { NEUTRAL_POSE } from './pose';
 
 export class Head {
   readonly group = new THREE.Group();
@@ -25,10 +27,16 @@ export class Head {
   private eyeRig = new EyeRig();
   private mouthRig = new MouthRig();
   private builtSegments = 0;
-  private pose: RigPose = NEUTRAL_POSE;
+  private expression: ExpressionState | null = null;
+  private auDeltas: SparseDelta[] = [];
+  /** Skin after Action Unit displacement, before the jaw rotates it. */
+  private displaced = new Float32Array(0);
   private scaledHinge: Vec3 = [0, 0, 0];
 
-  constructor(private skinMaterial: THREE.Material) {
+  constructor(
+    skinMaterial: THREE.Material,
+    private partMaterial: THREE.Material,
+  ) {
     this.skin = new THREE.Mesh(new THREE.BufferGeometry(), skinMaterial);
     this.skin.castShadow = true;
     this.skin.receiveShadow = true;
@@ -50,6 +58,9 @@ export class Head {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.data.positions.length), 3));
       geometry.setAttribute('color', new THREE.BufferAttribute(this.data.colors, 3));
+      geometry.setAttribute('uv', new THREE.BufferAttribute(this.data.uvs, 2));
+      geometry.setAttribute('aFront', new THREE.BufferAttribute(this.data.frontMask, 1));
+      this.displaced = new Float32Array(this.data.positions.length);
       geometry.setIndex(new THREE.BufferAttribute(this.data.base.index, 1));
       this.skin.geometry.dispose();
       this.skin.geometry = geometry;
@@ -59,6 +70,9 @@ export class Head {
       const color = this.skin.geometry.attributes.color as THREE.BufferAttribute;
       (color.array as Float32Array).set(this.data.colors);
       color.needsUpdate = true;
+      const uv = this.skin.geometry.attributes.uv as THREE.BufferAttribute;
+      (uv.array as Float32Array).set(this.data.uvs);
+      uv.needsUpdate = true;
     }
 
     const s = identity.headScale;
@@ -80,18 +94,25 @@ export class Head {
         if (object instanceof THREE.Mesh) object.geometry.dispose();
       });
     }
-    this.ears.add(createEars(landmarks, this.skinMaterial, identity.ear, identity.skin.ear));
+    this.ears.add(createEars(landmarks, this.partMaterial, identity.ear, identity.skin.ear));
 
-    this.applyPose(this.pose);
+    this.auDeltas = buildAuDeltas(this.data.canon, this.data.jawWeight, this.data.scaleK, this.data.auAnchors);
+    this.applyExpression(this.expression);
   }
 
-  /** Move the rig: jaw, tongue, gaze, lids. Cheap enough to call every frame. */
-  applyPose(pose: RigPose): void {
-    this.pose = pose;
+  /**
+   * Pose the head: Action Unit skin displacement, then the jaw, then lids / gaze / tongue.
+   * Cheap enough to call every frame. Pass null for a neutral face.
+   */
+  applyExpression(expression: ExpressionState | null): void {
+    this.expression = expression;
+    const pose = expression?.pose ?? NEUTRAL_POSE;
     const s = this.data.identity.headScale;
     const position = this.skin.geometry.attributes.position as THREE.BufferAttribute;
+    if (expression) applyAuDeltas(this.data.positions, this.auDeltas, expression.activations, this.displaced);
+    else this.displaced.set(this.data.positions);
     applyJaw(
-      this.data.positions,
+      this.displaced,
       this.data.jawWeight,
       this.scaledHinge,
       { angle: pose.jawAngle, shift: pose.jawShift * s, thrust: pose.jawThrust * s },

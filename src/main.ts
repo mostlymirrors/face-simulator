@@ -4,8 +4,8 @@ import { VIEWS, isViewName, type ViewName } from './camera/views';
 import { Head } from './face/head';
 import { createLighting } from './render/lighting';
 import { BACKGROUND, createRenderer } from './render/renderer';
-import { createSkinMaterial } from './render/skinMaterial';
-import { poseFromValues } from './face/pose';
+import { createPlainSkinMaterial, createSkinMaterial } from './render/skinMaterial';
+import { evaluateExpression } from './expression/evaluate';
 import { IDENTITY_PARAMS, POSE_PARAMS } from './state/schema';
 import { ParamStore } from './state/store';
 import { installTestApi } from './testApi';
@@ -26,7 +26,8 @@ createLighting(scene, renderer);
 
 const store = new ParamStore(IDENTITY_PARAMS);
 const poseStore = new ParamStore(POSE_PARAMS);
-const head = new Head(createSkinMaterial());
+const skinMaterial = createSkinMaterial();
+const head = new Head(skinMaterial, createPlainSkinMaterial());
 const segments = Number(query.get('q')) || (coarsePointer ? 48 : 72);
 head.build(segments, store.values);
 scene.add(head.group);
@@ -35,7 +36,8 @@ const view = new HeadCamera(canvas);
 
 let needsRender = true;
 let identityDirty = false;
-let poseDirty = false;
+// Start dirty so the first frame evaluates the expression and sets the wrinkle uniforms.
+let poseDirty = true;
 let lastTime = performance.now();
 let frameCount = 0;
 
@@ -46,15 +48,24 @@ poseStore.onChange(() => {
   poseDirty = true;
 });
 
+/** Evaluate the expression sliders and push the result to the head and the skin shader. */
+function applyExpression(): void {
+  const expression = evaluateExpression(poseStore.values);
+  head.applyExpression(expression);
+  const { age, muscle } = head.data.identity;
+  skinMaterial.setWrinkles({ regions: expression.wrinkles, age, muscle });
+  needsRender = true;
+}
+
 function rebuildIfNeeded(): void {
   if (poseDirty) {
     poseDirty = false;
-    head.applyPose(poseFromValues(poseStore.values));
-    needsRender = true;
+    applyExpression();
   }
   if (!identityDirty) return;
   identityDirty = false;
   head.build(segments, store.values);
+  applyExpression();
   view.setFrame(head.data.bounds);
   needsRender = true;
 }
@@ -132,10 +143,19 @@ installTestApi({
     rebuildIfNeeded();
     const { landmarks, identity, scalePivot } = head.data;
     const s = identity.headScale;
-    const local = part === 'eyes' ? [0, landmarks.eyes[0][1], landmarks.eyes[0][2]] : part === 'mouth' ? [0, landmarks.mouthCenter[1] - 0.12, landmarks.mouthCenter[2]] : null;
+    const local =
+      part === 'eyes'
+        ? [0, landmarks.eyes[0][1], landmarks.eyes[0][2]]
+        : part === 'mouth'
+          ? [0, landmarks.mouthCenter[1] - 0.12, landmarks.mouthCenter[2]]
+          : part === 'face'
+            ? [0, (landmarks.eyes[0][1] + landmarks.mouthCenter[1]) / 2 - 0.05, landmarks.mouthCenter[2]]
+            : null;
     if (!local) return false;
     const point = { x: 0, y: scalePivot[1] + (local[1] - scalePivot[1]) * s, z: scalePivot[2] + (local[2] - scalePivot[2]) * s };
-    view.focusOn(point, (part === 'eyes' ? 2.1 : 2.4) * s, yaw, pitch, snapMode);
+    // Close-up distances are tuned for a landscape screen; back off on narrow ones.
+    const narrow = Math.max(1, 1.25 / view.camera.aspect);
+    view.focusOn(point, (part === 'eyes' ? 2.1 : part === 'face' ? 4.6 : 2.4) * s * narrow, yaw, pitch, snapMode);
     needsRender = true;
     return true;
   },

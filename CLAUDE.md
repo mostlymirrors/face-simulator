@@ -54,18 +54,22 @@ src/face/        head mesh and parts
   skinTone.ts      skin palette from tone / hue / ruddiness
   headGeometry.ts  computeHead(): topology -> positions + vertex colours + landmarks + bounds (pure math)
   pose.ts          RigPose (jaw, tongue, gaze, lids) and poseFromValues(); the only thing that moves the rig
+  auDeltas.ts      bakes each AU channel into sparse per-vertex deltas for the current identity (pure)
   jaw.ts           jaw weights + hinge rotation of the skin (pure)
   mouthLayout.ts   where teeth / gums go so they stay behind the lips (pure)
   mouthParts.ts    MouthRig: teeth, gums, palate dome + floor bowl (the mouth bag), tongue
   eyes.ts          EyeRig: eyeballs (procedural iris texture, gaze) + hemispherical eyelid shells
   head.ts          Head class: build(identity) then applyPose(pose) every time the pose changes
   ears.ts          ears as separate meshes
-src/expression/  (Phase 4-5) AUs and emotion recipes as data, blending, transitions, alive mode
+src/expression/  aus.ts DATA: every FACS Action Unit (fields, rig contributions, wrinkles, soft limit)
+                 evaluate.ts: slider values -> activations + RigPose + wrinkle weights (pure)
+                 (Phase 5) emotion recipes as data, blending, transitions, alive mode
 src/random/      rng.ts seeded RNG; (Phase 6) randomizer, archetypes as data, locks
 src/state/       schema.ts (every slider as data), clamp.ts, store.ts; (later) URL state, presets
 src/ui/          pane.ts Tweakpane panels generated from the schema; (later) mobile sheet, hide-UI, IO
 src/camera/      controls.ts free-orbit camera (no pole lock), views.ts preset views as data
-src/render/      renderer, skin material, lighting; (Phase 7) presets + adaptive quality
+src/render/      renderer, lighting, skinMaterial.ts (wrinkle shader), wrinkleMaps.ts (procedural
+                 height maps); (Phase 7) presets + adaptive quality
 src/testApi.ts   window.__face automation surface used by scripts/snap.mjs
 scripts/snap.mjs Playwright screenshot harness
 tests/           Vitest
@@ -107,6 +111,24 @@ Rig rules (learned the hard way):
   `lowerLidAngle` guarantee the upper edge stays above the lower until fully closed.
 - Cyclops is an identity flag: `landmarks.eyes` has one entry instead of two.
 
+Expression rules:
+- Per frame: skin = rest + sum(activation * sparse delta), then the jaw rotates it, then lids /
+  gaze / tongue. `Head.applyExpression(evaluateExpression(values))` is the only entry point.
+- AU fields are written for the LEFT side and mirrored. Landmarks are symbolic (`mouth`, `eye`,
+  `brow`, `nose`) so they follow identity sliders. `layer: 'upper' | 'lower'` separates the lips
+  (it reuses the jaw weight as lower-lip-ness).
+- Exaggeration multiplies activations. Never fix an exaggeration artefact by clamping the slider:
+  either give the AU a soft `limit`, or change the field so it cannot fold: use `squeeze` instead
+  of a sideways `move` wherever skin could cross a line (lips over lips, brows over the midline),
+  and `ownSide` so left + right channels cannot drag skin across the centre between them.
+- Closed-mouth AUs move both lips together in y; only layer-specific moves away from the seam or
+  in z are allowed (a test checks lips never cross up to 350%).
+- Keep bulge fields broad and shallow; tall narrow ones become blades at 250%.
+- Wrinkles: 8 procedural height patterns in 2 RGBA textures, blended in the skin shader through
+  three's bump path with per-region, per-side weights. UVs are a projection of the DEFAULT face
+  slid to follow the identity's eyes / brows / nose. Eyebrows are vertex colour, so they move with
+  the brow AUs for free.
+
 ## Conventions
 
 - TypeScript strict. Geometry / expression / randomizer math is pure (no Three.js, no DOM) so it
@@ -128,7 +150,7 @@ Rig rules (learned the hard way):
 - [x] Phase 2: identity deformers + Tweakpane panels (50 sliders)
 - [x] Phase 3: eyes, lids, teeth, gums, tongue, mouth interior, jaw hinge; rig channels for jaw,
       tongue, gaze, blink (Phase 4 must re-check jaw angles beyond 0.55 rad under exaggeration)
-- [ ] Phase 4: FACS Action Units, exaggeration, wrinkles
+- [x] Phase 4: FACS Action Units (22, with L/R), exaggeration to 350%, wrinkle maps, cheek bulge
 - [ ] Phase 5: emotion layer, transitions, alive mode
 - [ ] Phase 6: randomizer, humanoid archetypes, URL sharing
 - [ ] Phase 7: render polish, mobile UX, hide-UI, adaptive quality

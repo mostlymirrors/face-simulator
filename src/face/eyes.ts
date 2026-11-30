@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Eyes: eyeballs with a procedural iris / pupil, plus separate upper and lower eyelids.
  *
  * Each lid is a hemispherical shell slightly larger than the eyeball, hinged on the
@@ -31,12 +31,15 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 export function upperLidAngle(lid: number, heaviness: number, gazePitch: number): number {
   const rest = LID.upperOpen - LID.heavyDrop * clamp01(heaviness) + LID.followUpper * gazePitch;
   if (lid >= 0) return rest + (LID.closed - rest) * Math.min(1, lid);
-  return rest + LID.wideExtra * Math.min(1, -lid);
+  // Past -1 the lid keeps retracting (exaggerated terror): up to twice the normal widening.
+  return rest + LID.wideExtra * Math.min(2, -lid);
 }
 
 /** Elevation of the lower lid edge. `lid`: 0 neutral, 1 raised to the closed line. Pure. */
 export function lowerLidAngle(lid: number, gazePitch: number): number {
   const rest = LID.lowerOpen + LID.followLower * gazePitch;
+  // Negative values drop the lower lid away (bulging eyes).
+  if (lid < 0) return rest - 0.35 * Math.min(1, -lid);
   return rest + (LID.closed - rest) * clamp01(lid);
 }
 
@@ -140,6 +143,8 @@ function lidGeometry(outer: number, inner: number, upper: boolean): THREE.Buffer
 }
 
 interface EyeParts {
+  holder: THREE.Group;
+  restZ: number;
   ball: THREE.Mesh;
   upper: THREE.Mesh;
   lower: THREE.Mesh;
@@ -201,7 +206,7 @@ export class EyeRig {
       lids.add(upper, lower);
       holder.add(ball, lids);
       this.group.add(holder);
-      this.eyes.push({ ball, upper, lower });
+      this.eyes.push({ holder, restZ: center[2], ball, upper, lower });
     });
   }
 
@@ -209,6 +214,7 @@ export class EyeRig {
     if (!this.shape) return;
     this.eyes.forEach((eye, index) => {
       const side = Math.min(index, 1);
+      eye.holder.position.z = eye.restZ + pose.eyePop;
       eye.ball.rotation.set(-pose.gazePitch, pose.gazeYaw, 0);
       // Mesh rotation about X is positive-downwards at the front, hence the minus signs.
       eye.upper.rotation.x = -upperLidAngle(pose.upperLid[side], this.shape!.lidHeaviness, pose.gazePitch);

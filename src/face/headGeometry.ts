@@ -3,10 +3,11 @@
  * lips -> inner-lip rings -> head scale. Pure math (no Three.js), so it is unit-testable.
  */
 import { buildBaseMesh, latticeDir, type BaseMesh, type SlitSpec } from './baseMesh';
-import { EAR, MOUTH } from './baseShape';
+import type { AuAnchors } from './auDeltas';
+import { EAR, EYE, MOUTH } from './baseShape';
 import { accumulate, resolveDeformers } from './deformers';
 import { jawWeightAt } from './jaw';
-import { NECK, canonical, frontSurface, neckWeight, smoothstep, surfaceAlong, type Vec3 } from './headShape';
+import { DEFAULT_SKULL, NECK, canonical, frontSurface, neckWeight, smoothstep, surfaceAlong, type Vec3 } from './headShape';
 import { resolveIdentity, type ResolvedIdentity } from './identity';
 
 export interface HeadLandmarks {
@@ -38,6 +39,16 @@ export interface HeadData {
   jawWeight: Float32Array;
   /** What the teeth and tongue need to know to sit safely behind the lips. */
   mouthInfo: MouthInfo;
+  /** Canonical position per vertex (before identity deformers); AU fields are evaluated here. */
+  canon: Float32Array;
+  /** Where AU landmarks sit for this identity. */
+  auAnchors: AuAnchors;
+  /** Per-vertex head-scale factor (1 on the neck, headScale on the skull). */
+  scaleK: Float32Array;
+  /** Face-projection UVs for the wrinkle maps, following the identity's features. */
+  uvs: Float32Array;
+  /** 1 on the face, fading to 0 round the sides: where wrinkle maps may show. */
+  frontMask: Float32Array;
 }
 
 export interface MouthInfo {
@@ -91,6 +102,27 @@ const mix3 = (a: Vec3, b: Vec3, t: number): Vec3 => [
 ];
 
 const INNER_RINGS = 3;
+
+/** The patch of the default face (canonical x / y) that the wrinkle textures cover. */
+export const UV_WINDOW = { x: 0.9, yMin: -1.3, yMax: 1.1 };
+
+const defaultCanonCache = new Map<number, Float32Array>();
+
+/** Canonical positions on the default skull, cached per resolution (used for UVs). */
+function getDefaultCanon(segments: number): Float32Array {
+  let cached = defaultCanonCache.get(segments);
+  if (!cached) {
+    const base = getBaseMesh(segments);
+    cached = new Float32Array(base.vertexCount * 3);
+    const p: Vec3 = [0, 0, 0];
+    for (let i = 0; i < base.vertexCount; i++) {
+      canonical(base.dirs[i * 3], base.dirs[i * 3 + 1], base.dirs[i * 3 + 2], p, DEFAULT_SKULL);
+      cached.set(p, i * 3);
+    }
+    defaultCanonCache.set(segments, cached);
+  }
+  return cached;
+}
 const baseCache = new Map<number, BaseMesh>();
 
 /** Topology only depends on resolution, so it is built once per resolution. */
@@ -147,6 +179,18 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
   const noseSurface = frontSurface(0, -0.38, skull);
   const bounds: HeadBounds = { minY: Infinity, maxY: -Infinity, halfWidth: 0 };
   const jawWeight = new Float32Array(n);
+  const scaleK = new Float32Array(n).fill(scale);
+  const uvs = new Float32Array(n * 2);
+  const frontMask = new Float32Array(n);
+  const defaultCanon = getDefaultCanon(segments);
+  const browDef = identity.deformers.find((d) => d.id === 'browRidge');
+  const noseDef = identity.deformers.find((d) => d.id === 'noseTip');
+  const browY = browDef && 'front' in browDef.at ? browDef.at.front[1] : 0.13;
+  const noseDy = (noseDef && 'front' in noseDef.at ? noseDef.at.front[1] : -0.37) + 0.37;
+  const eyeDx = eye.cyclops ? 0 : eye.x - EYE.x;
+  const eyeDy = eye.y - EYE.y;
+  const browThickness = identity.browHair;
+  const HAIR: Vec3 = [0.035, 0.022, 0.016];
   const CLEAR_STEP = 0.06;
   const clearance: number[] = new Array(14).fill(Infinity);
 
@@ -220,6 +264,7 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
 
     // Scale the head (not the neck) about the top of the neck.
     const k = 1 + (scale - 1) * (1 - neckWeight(base.dirs[i * 3], base.dirs[i * 3 + 1], base.dirs[i * 3 + 2]));
+    scaleK[i] = k;
     positions[i * 3] = scalePivot[0] + (x + disp[0] - scalePivot[0]) * k;
     positions[i * 3 + 1] = scalePivot[1] + (y + disp[1] - scalePivot[1]) * k;
     positions[i * 3 + 2] = scalePivot[2] + (z + disp[2] - scalePivot[2]) * k;
@@ -233,8 +278,41 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
       const ny = y - noseSurface[1];
       flush += 0.9 * Math.exp(-(x * x + ny * ny) / (0.12 * 0.12));
     }
-    const c = mix3(mix3(skin.base, skin.blush, Math.min(1, flush * identity.blush * frontFade)), skin.lip, lipMask);
+    let c = mix3(mix3(skin.base, skin.blush, Math.min(1, flush * identity.blush * frontFade)), skin.lip, lipMask);
+
+    // Eyebrows are painted into the skin, so they move with every brow Action Unit.
+    if (browThickness > 0 && z > 0) {
+      const ax = Math.abs(x);
+      const arch = browY + 0.025 - 0.3 * (ax - (eye.x || 0.2)) * (ax - (eye.x || 0.2));
+      const half = 0.012 + 0.04 * browThickness;
+      const inner = eye.cyclops ? 1 : smoothstep(0.05, 0.11, ax);
+      const outer = smoothstep((eye.x || 0.2) + 0.26, (eye.x || 0.2) + 0.16, ax);
+      const hair = smoothstep(half, half * 0.35, Math.abs(y - arch)) * inner * outer * Math.min(1, browThickness * 6);
+      if (hair > 0) c = mix3(c, HAIR, 0.88 * hair);
+    }
     colors.set(c, i * 3);
+
+    // Wrinkle-map UVs: a front projection of the DEFAULT face, slid so that the patterns
+    // drawn around the default eyes / brows / nose land on this identity's features.
+    {
+      const ux0 = defaultCanon[i * 3];
+      const uy0 = defaultCanon[i * 3 + 1];
+      const sideSign = ux0 >= 0 ? 1 : -1;
+      let ux = ux0;
+      let uy = uy0;
+      const ex = ux0 - sideSign * (EYE.x + eyeDx);
+      const ey = uy0 - (EYE.y + eyeDy);
+      const ge = Math.exp(-(ex * ex + ey * ey) / (0.3 * 0.3));
+      ux -= sideSign * eyeDx * ge;
+      uy -= eyeDy * ge;
+      const by = uy0 - browY;
+      uy -= (browY - 0.13) * Math.exp(-(by * by) / (0.2 * 0.2));
+      const ny = uy0 - (-0.3 + noseDy);
+      uy -= noseDy * Math.exp(-(ux0 * ux0) / (0.3 * 0.3) - (ny * ny) / (0.25 * 0.25));
+      uvs[i * 2] = (ux + UV_WINDOW.x) / (2 * UV_WINDOW.x);
+      uvs[i * 2 + 1] = (uy - UV_WINDOW.yMin) / (UV_WINDOW.yMax - UV_WINDOW.yMin);
+      frontMask[i] = smoothstep(-0.05, 0.3, base.dirs[i * 3 + 2]);
+    }
 
     // Widest horizontal reach in any direction, so 3/4 and profile views fit a long nose too.
     const px = Math.max(Math.abs(positions[i * 3]), Math.abs(positions[i * 3 + 2]));
@@ -257,6 +335,8 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
     positions[i * 3 + 1] = positions[parent * 3 + 1] + side * 0.012 * r * taper * scale;
     positions[i * 3 + 2] = positions[parent * 3 + 2] - 0.05 * r * scale;
     jawWeight[i] = jawWeight[parent];
+    uvs[i * 2] = uvs[parent * 2];
+    uvs[i * 2 + 1] = uvs[parent * 2 + 1];
     colors.set(mix3(skin.lip, skin.inside, r / INNER_RINGS), i * 3);
   }
 
@@ -284,6 +364,11 @@ export function computeHead(segments: number, identity: ResolvedIdentity = resol
     scalePivot,
     bounds,
     jawWeight,
+    canon,
+    scaleK,
+    uvs,
+    frontMask,
+    auAnchors: { skull, mouthHalfWidth: halfWidth, mouthY, eyeX: eye.x, eyeY: eye.y, browY, noseDy },
     mouthInfo: {
       center: mouthCenter,
       cornerX: cornerL[0],

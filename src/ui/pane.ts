@@ -17,40 +17,65 @@ export interface ControlPanel {
   folders: { identity: FolderApi; expression: FolderApi; camera: FolderApi };
 }
 
-/**
- * One sub-folder per group, one slider per parameter, a reset button per group.
- * Sliders write straight into store.values; touch() clamps and notifies. Changes that come
- * from anywhere else (reset, presets, randomizer) refresh the sliders instead.
- */
-function addParamFolders(
-  pane: Pane,
-  parent: FolderApi,
-  store: ParamStore,
-  groups: ReadonlyArray<{ id: string; label: string }>,
-): void {
-  let fromUi = false;
-  let refreshing = false;
-  store.onChange(() => {
-    if (fromUi || refreshing) return;
-    refreshing = true;
-    pane.refresh();
-    refreshing = false;
-  });
+/** "AU12L" <-> "AU12R", "blinkL" <-> "blinkR"; null for anything without a twin. */
+export function mirrorId(id: string): string | null {
+  const match = /^(.*)([LR])$/.exec(id);
+  if (!match) return null;
+  return match[1] + (match[2] === 'L' ? 'R' : 'L');
+}
 
-  for (const group of groups) {
-    const folder = parent.addFolder({ title: group.label, expanded: false });
-    for (const def of store.defs) {
-      if (def.group !== group.id) continue;
-      folder
-        .addBinding(store.values, def.id, { label: def.label, min: def.min, max: def.max, step: def.step })
+/**
+ * Binds a store's parameters into folders. Sliders write straight into store.values;
+ * touch() clamps and notifies. Changes that come from anywhere else (reset, presets,
+ * randomizer) refresh the sliders instead.
+ */
+class StoreBinder {
+  private fromUi = false;
+  private refreshing = false;
+  /** When set, moving one side of a left/right pair moves the other with it. */
+  mirror: (() => boolean) | null = null;
+
+  constructor(
+    private pane: Pane,
+    private store: ParamStore,
+  ) {
+    store.onChange(() => {
+      if (this.fromUi || this.refreshing) return;
+      this.refresh();
+    });
+  }
+
+  private refresh(): void {
+    this.refreshing = true;
+    this.pane.refresh();
+    this.refreshing = false;
+  }
+
+  /** One slider per parameter of the given group. */
+  addParams(parent: FolderApi, groupId: string): void {
+    for (const def of this.store.defs) {
+      if (def.group !== groupId) continue;
+      parent
+        .addBinding(this.store.values, def.id, { label: def.label, min: def.min, max: def.max, step: def.step })
         .on('change', () => {
-          if (refreshing) return;
-          fromUi = true;
-          store.touch(def.id);
-          fromUi = false;
+          if (this.refreshing) return;
+          this.fromUi = true;
+          this.store.touch(def.id);
+          const twin = this.mirror?.() ? mirrorId(def.id) : null;
+          const mirrored = twin !== null && this.store.has(twin) && this.store.set(twin, this.store.get(def.id));
+          this.fromUi = false;
+          if (mirrored) this.refresh();
         });
     }
-    folder.addButton({ title: `Reset ${group.label.toLowerCase()}` }).on('click', () => store.reset(group.id));
+  }
+
+  /** One collapsed sub-folder per group, each with its own reset button. */
+  addGroups(parent: FolderApi, groups: ReadonlyArray<{ id: string; label: string }>): void {
+    for (const group of groups) {
+      const folder = parent.addFolder({ title: group.label, expanded: false });
+      this.addParams(folder, group.id);
+      folder.addButton({ title: `Reset ${group.label.toLowerCase()}` }).on('click', () => this.store.reset(group.id));
+    }
   }
 }
 
@@ -62,12 +87,17 @@ export function createControlPanel(
 ): ControlPanel {
   const pane = new Pane({ container, title: 'Face Simulator' });
 
-  const identity = pane.addFolder({ title: 'Identity', expanded: true });
-  addParamFolders(pane, identity, store, GROUPS);
+  const identity = pane.addFolder({ title: 'Identity', expanded: false });
+  new StoreBinder(pane, store).addGroups(identity, GROUPS);
   identity.addButton({ title: 'Reset all identity' }).on('click', () => store.reset());
 
   const expression = pane.addFolder({ title: 'Expression', expanded: true });
-  addParamFolders(pane, expression, poseStore, POSE_GROUPS);
+  const options = { mirror: true };
+  const binder = new StoreBinder(pane, poseStore);
+  binder.mirror = () => options.mirror;
+  binder.addParams(expression, 'main');
+  expression.addBinding(options, 'mirror', { label: 'Link left + right' });
+  binder.addGroups(expression, POSE_GROUPS);
   expression.addButton({ title: 'Reset expression' }).on('click', () => poseStore.reset());
 
   const camera = pane.addFolder({ title: 'Camera', expanded: false });

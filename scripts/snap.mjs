@@ -74,6 +74,27 @@ const SHOTS = [
     ],
   },
   { name: 'identity-bighead-wide-mouth', steps: [['setView', 'front'], ['setParams', { headScale: 1, mouthWidth: 1, lipUpper: 1, lipLower: 1, eyeBulge: 1, eyeSize: 0.6, noseSize: -1 }]] },
+  // Action Units: each one alone at 100% and at 250%, both sides, as a close-up of the face.
+  ...[1, 2, 4, 5, 6, 7, 9, 10, 12, 14, 15, 16, 17, 18, 20, 22, 23, 24, 25, 26, 27, 28].flatMap((au) =>
+    [1, 2.5].map((ex) => ({
+      name: `au-${String(au).padStart(2, '0')}-${ex === 1 ? '100' : '250'}`,
+      group: 'au',
+      // Sided and unsided ids are both sent; `true` = lenient, only the ones that exist apply.
+      steps: [['setParams', { [`AU${au}`]: 1, [`AU${au}L`]: 1, [`AU${au}R`]: 1, exaggeration: ex }, true], ['focus', 'face']],
+    })),
+  ),
+  // Asymmetry and combinations, including the reference grin.
+  { name: 'combo-one-brow-sneer', group: 'combo', steps: [['setParams', { AU2L: 1, AU4R: 0.8, AU10R: 1, AU9R: 0.6, AU14L: 0.7 }], ['focus', 'face']] },
+  { name: 'combo-grin-100', group: 'combo', steps: [['setParams', { AU6L: 1, AU6R: 1, AU12L: 1, AU12R: 1, AU25: 1, AU10L: 0.4, AU10R: 0.4, AU5L: 0.8, AU5R: 0.8, AU1L: 0.5, AU1R: 0.5, AU2L: 0.6, AU2R: 0.6 }], ['focus', 'face']] },
+  { name: 'combo-grin-250', group: 'combo', steps: [['setParams', { AU6L: 1, AU6R: 1, AU12L: 1, AU12R: 1, AU25: 1, AU10L: 0.4, AU10R: 0.4, AU5L: 0.8, AU5R: 0.8, AU1L: 0.5, AU1R: 0.5, AU2L: 0.6, AU2R: 0.6, exaggeration: 2.5 }], ['focus', 'face']] },
+  { name: 'combo-grin-250-threequarter', group: 'combo', steps: [['setParams', { AU6L: 1, AU6R: 1, AU12L: 1, AU12R: 1, AU25: 1, AU10L: 0.4, AU10R: 0.4, AU5L: 0.8, AU5R: 0.8, exaggeration: 2.5 }], ['setView', 'threeQuarter']] },
+  { name: 'combo-scream-250-front', group: 'combo', steps: [['setParams', { AU27: 1, AU5L: 1, AU5R: 1, AU1L: 1, AU1R: 1, AU2L: 1, AU2R: 1, AU20L: 0.7, AU20R: 0.7, exaggeration: 2.5 }], ['setView', 'front']] },
+  { name: 'combo-scream-250-profile', group: 'combo', steps: [['setParams', { AU27: 1, AU5L: 1, AU5R: 1, AU1L: 1, AU1R: 1, AU20L: 0.7, AU20R: 0.7, exaggeration: 2.5 }], ['setView', 'profile']] },
+  { name: 'combo-scream-350-below', group: 'combo', steps: [['setParams', { AU27: 1, jawOpen: 1, AU5L: 1, AU5R: 1, exaggeration: 3.5 }], ['setView', 'below']] },
+  { name: 'combo-snarl-250', group: 'combo', steps: [['setParams', { AU4L: 1, AU4R: 1, AU7L: 1, AU7R: 1, AU9L: 1, AU9R: 1, AU10L: 1, AU10R: 1, AU25: 1, AU26: 0.6, AU16: 0.8, exaggeration: 2.5 }], ['focus', 'face']] },
+  { name: 'combo-old-angry-wrinkles', group: 'combo', steps: [['setParams', { skinAge: 1, AU4L: 1, AU4R: 1, AU1L: 0.6, AU1R: 0.6, AU6L: 1, AU6R: 1, AU17: 1, AU15L: 1, AU15R: 1 }], ['focus', 'face']] },
+  { name: 'combo-age-only', group: 'combo', steps: [['setParams', { skinAge: 1, muscle: 0.6 }], ['focus', 'face']] },
+  { name: 'combo-squint-wink', group: 'combo', steps: [['setParams', { squintL: 1, blinkR: 1, AU12R: 0.8, AU6R: 1 }], ['focus', 'face']] },
   // Rig: jaw, tongue, gaze, lids. Open mouths are checked from several angles.
   ...['front', 'threeQuarter', 'profile', 'below'].map((view) => ({
     name: `rig-jaw-open-${view.toLowerCase()}`,
@@ -97,7 +118,8 @@ const SHOTS = [
   { name: 'rig-bighead-wide-mouth-open', steps: [['setView', 'front'], ['setParams', { headScale: 1, mouthWidth: 1, lipUpper: 1, lipLower: 1, eyeBulge: 1, eyeSize: 0.6, jawOpen: 1, teethSize: 1 }]] },
   { name: 'rig-all-max-open', steps: [['setView', 'front'], ['setParams', { '*': 0.6, cyclops: 0, jawOpen: 1 }]] },
   // UI check: a folder opened, to see slider layout and that the face stays visible.
-  { name: 'ui-nose-folder-open', steps: [['setView', 'front'], ['setParams', { noseSize: 0.6 }]], click: 'Nose' },
+  { name: 'ui-nose-folder-open', steps: [['setView', 'front'], ['setParams', { noseSize: 0.6 }]], click: ['Identity', 'Nose'] },
+  { name: 'ui-au-lips-folder-open', steps: [['setView', 'front'], ['setParams', { AU12L: 0.8, AU12R: 0.3 }]], click: ['AU: Lips & Jaw'] },
   // Extra angles that catch geometry problems the required set can miss.
   { name: 'extra-below', steps: [['setView', 'below']] },
   { name: 'extra-top', steps: [['setView', 'top']] },
@@ -105,7 +127,7 @@ const SHOTS = [
 
 function selectShots() {
   let shots = SHOTS;
-  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui|rig)-/.test(s.name));
+  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui|rig|combo)-/.test(s.name));
   const only = option('only');
   if (only) {
     const needles = only.split(',');
@@ -120,9 +142,10 @@ function selectViewports() {
   return flag('quick') ? VIEWPORTS.slice(0, 1) : VIEWPORTS;
 }
 
-async function contactSheet(browser, viewport, shots) {
-  const columns = viewport.mobile ? 8 : 4;
-  const thumb = viewport.mobile ? 206 : 480;
+async function contactSheet(browser, viewport, shots, suffix) {
+  const dense = suffix === '-au';
+  const columns = viewport.mobile ? 8 : dense ? 6 : 4;
+  const thumb = viewport.mobile ? 206 : dense ? 320 : 480;
   const cells = shots
     .map(
       (s) => `<figure><img src="${pathToFileURL(path.join(outDir, viewport.name, `${s.name}.png`))}" width="${thumb}">
@@ -132,16 +155,16 @@ async function contactSheet(browser, viewport, shots) {
   const html = `<!doctype html><style>
     body{margin:0;background:#111;color:#ddd;font:12px system-ui;display:grid;grid-template-columns:repeat(${columns},${thumb}px);gap:4px;padding:4px}
     figure{margin:0}img{display:block}figcaption{padding:2px 4px}</style>${cells}`;
-  const file = path.join(outDir, `contact-${viewport.name}.html`);
+  const file = path.join(outDir, `contact-${viewport.name}${suffix}.html`);
   await writeFile(file, html);
   const page = await browser.newPage({ viewport: { width: columns * (thumb + 4) + 4, height: 600 } });
   await page.goto(pathToFileURL(file).href);
-  await page.screenshot({ path: path.join(outDir, `contact-${viewport.name}.png`), fullPage: true });
+  await page.screenshot({ path: path.join(outDir, `contact-${viewport.name}${suffix}.png`), fullPage: true });
   await page.close();
 }
 
 async function main() {
-  const shots = selectShots();
+  const allShots = selectShots();
   const viewports = selectViewports();
   if (!flag('quick') && !option('only') && !option('viewport')) await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
@@ -191,6 +214,8 @@ async function main() {
       const info = await page.evaluate(() => window.__face.info());
       log.push(`[${viewport.name}] info: ${JSON.stringify(info)}`);
 
+      // The per-AU sheet is a desktop-only reference; everything else runs on both viewports.
+      const shots = allShots.filter((s) => !(viewport.mobile && s.group === 'au'));
       for (const shot of shots) {
         const unsupported = await page.evaluate(async (steps) => {
           const api = window.__face;
@@ -200,7 +225,9 @@ async function main() {
           const camera = (s) => s[0] === 'setView' || s[0] === 'focus';
           const ordered = [...steps.filter((s) => !camera(s)), ...steps.filter(camera)];
           for (const [method, ...rest] of ordered) {
-            if (!api[method](...rest)) missing.push(method);
+            // A trailing `true` marks a step whose ids may legitimately not all exist.
+            const lenient = rest[rest.length - 1] === true;
+            if (!api[method](...(lenient ? rest.slice(0, -1) : rest)) && !lenient) missing.push(method);
           }
           await api.settle();
           return missing;
@@ -210,20 +237,28 @@ async function main() {
           placeholders.add(`${shot.name} (${unsupported.join(', ')} not implemented yet)`);
         }
         // Optional UI interaction: toggle a panel folder open for the shot, then closed again.
-        const toggle = shot.click ? page.locator('#panel .tp-fldv_t', { hasText: shot.click }).first() : null;
-        if (toggle) {
+        // `click` lists folder titles from the outside in, e.g. ['Identity', 'Nose'].
+        const toggles = (shot.click ?? []).map((title) =>
+          page.locator('#panel .tp-fldv_t', { hasText: new RegExp(`^${title}$`) }).first(),
+        );
+        for (const toggle of toggles) {
           await toggle.click();
-          await page.waitForTimeout(400);
-          await page.evaluate(() => window.__face.settle());
+          await page.waitForTimeout(350);
         }
+        if (toggles.length) await page.evaluate(() => window.__face.settle());
         await page.screenshot({ path: path.join(outDir, viewport.name, `${shot.name}.png`) });
-        if (toggle) {
+        for (const toggle of toggles.reverse()) {
           await toggle.click();
-          await page.waitForTimeout(400);
+          await page.waitForTimeout(350);
         }
       }
       await context.close();
-      await contactSheet(browser, viewport, shots);
+      const general = shots.filter((s) => !s.group);
+      if (general.length) await contactSheet(browser, viewport, general, '');
+      for (const group of ['au', 'combo']) {
+        const subset = shots.filter((s) => s.group === group);
+        if (subset.length) await contactSheet(browser, viewport, subset, `-${group}`);
+      }
       console.log(`${viewport.name}: ${shots.length} screenshots`);
     }
   } finally {

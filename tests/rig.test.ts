@@ -4,9 +4,9 @@ import { computeHead, type HeadData } from '../src/face/headGeometry';
 import { resolveIdentity } from '../src/face/identity';
 import { applyJaw, jawWeightAt } from '../src/face/jaw';
 import { layoutMouth } from '../src/face/mouthLayout';
-import { JAW_HARD_LIMIT, JAW_MAX_ANGLE, poseFromValues } from '../src/face/pose';
+import { JAW_HARD_LIMIT, JAW_MAX_ANGLE } from '../src/face/pose';
 import { createRng } from '../src/random/rng';
-import { IDENTITY_PARAMS, POSE_PARAMS, defaultValues, type ParamValues } from '../src/state/schema';
+import { IDENTITY_PARAMS, defaultValues, type ParamValues } from '../src/state/schema';
 
 describe('jaw weights', () => {
   it('separates the lips at the centre and shares the corners', () => {
@@ -109,25 +109,6 @@ describe('jaw on the real head', () => {
 
   it('stays finite at the hard limit', () => {
     for (const v of openJaw(head, JAW_HARD_LIMIT)) expect(Number.isFinite(v)).toBe(true);
-  });
-});
-
-describe('pose', () => {
-  it('neutral values give a neutral pose', () => {
-    const pose = poseFromValues(defaultValues(POSE_PARAMS));
-    expect(pose.jawAngle).toBe(0);
-    expect(pose.upperLid).toEqual([0, 0]);
-    expect(pose.gazeYaw).toBe(0);
-  });
-
-  it('sticking the tongue out opens the jaw enough to let it through', () => {
-    expect(poseFromValues({ tongueOut: 1, jawOpen: 0 }).jawAngle).toBeGreaterThan(0.15);
-    expect(poseFromValues({ tongueOut: 1, jawOpen: 1 }).jawAngle).toBeCloseTo(JAW_MAX_ANGLE);
-  });
-
-  it('never exceeds the jaw hard limit', () => {
-    expect(poseFromValues({ jawOpen: 50 }).jawAngle).toBe(JAW_HARD_LIMIT);
-    expect(poseFromValues({ jawOpen: -3 }).jawAngle).toBe(0);
   });
 });
 

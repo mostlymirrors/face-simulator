@@ -61,6 +61,12 @@ export interface ResolvedIdentity {
   ear: EarShape;
   teeth: TeethShape;
   skin: SkinPalette;
+  /** 0..1 eyebrow hair thickness (0 = none). */
+  browHair: number;
+  /** 0..1 skin age, used as a baseline for the wrinkle maps. */
+  age: number;
+  /** 0..1 muscle definition, used to strengthen the wrinkle maps. */
+  muscle: number;
   /** 0..1 strength of the cheek / nose flush. */
   blush: number;
   /** Uniform scale of the head relative to the neck. */
@@ -204,6 +210,9 @@ export function resolveIdentity(input: ParamValues = defaultValues()): ResolvedI
     eye,
     ear,
     teeth,
+    browHair: input.eyebrows ?? 0.5,
+    age,
+    muscle: p('muscle'),
     skin: skinPalette(input.skinTone ?? 0.25, p('skinHue'), input.skinBlush ?? 0.4),
     blush: input.skinBlush ?? 0.4,
     headScale: Math.exp(0.45 * p('headScale')),

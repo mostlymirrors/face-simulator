@@ -6,6 +6,8 @@
  * +/-1 is already deep into caricature. Unipolar ones run 0..1.
  */
 
+import { AU_CHANNELS, AU_GROUPS } from '../expression/aus';
+
 export type GroupId =
   | 'nose'
   | 'eyes'
@@ -88,6 +90,7 @@ export const IDENTITY_PARAMS: readonly ParamDef[] = [
   bi('browHeight', 'brow', 'Ridge height'),
   bi('browThickness', 'brow', 'Thickness'),
   bi('browSlope', 'brow', 'Slope'),
+  uni('eyebrows', 'brow', 'Eyebrow hair', 0.5),
 
   bi('mouthWidth', 'mouth', 'Width'),
   bi('mouthPosY', 'mouth', 'Height on face'),
@@ -145,12 +148,14 @@ export function defaultValues(defs: readonly ParamDef[] = IDENTITY_PARAMS): Para
 // ---- pose / rig channels ------------------------------------------------------------
 // Low-level controls of the rig. Phase 4 adds the FACS Action Units alongside these.
 
-export type PoseGroupId = 'jawPose' | 'gaze' | 'lids';
+export type PoseGroupId = 'main' | 'auUpper' | 'auMid' | 'auLips' | 'jawPose' | 'gaze' | 'lids';
 
+/** Sub-folders of the Expression panel. 'main' parameters sit directly in the panel. */
 export const POSE_GROUPS: ReadonlyArray<{ id: PoseGroupId; label: string }> = [
+  ...AU_GROUPS,
   { id: 'jawPose', label: 'Jaw & Tongue' },
   { id: 'gaze', label: 'Gaze' },
-  { id: 'lids', label: 'Blink' },
+  { id: 'lids', label: 'Blink & Squint' },
 ];
 
 const pose = (id: string, group: PoseGroupId, label: string, bipolar: boolean): ParamDef => ({
@@ -164,6 +169,9 @@ const pose = (id: string, group: PoseGroupId, label: string, bipolar: boolean): 
 });
 
 export const POSE_PARAMS: readonly ParamDef[] = [
+  // 1 = 100%. Multiplies every Action Unit and the jaw; past 1 is caricature.
+  { id: 'exaggeration', group: 'main', label: 'Exaggeration', min: 0, max: 3.5, default: 1, step: 0.01 },
+  ...AU_CHANNELS.map((c): ParamDef => ({ id: c.id, group: c.def.group, label: c.label, min: 0, max: 1, default: 0, step: 0.01 })),
   pose('jawOpen', 'jawPose', 'Jaw open', false),
   pose('jawShift', 'jawPose', 'Jaw shift L / R', true),
   pose('jawThrust', 'jawPose', 'Jaw thrust', true),
@@ -172,4 +180,6 @@ export const POSE_PARAMS: readonly ParamDef[] = [
   pose('gazeY', 'gaze', 'Look down / up', true),
   pose('blinkL', 'lids', 'Blink left', false),
   pose('blinkR', 'lids', 'Blink right', false),
+  pose('squintL', 'lids', 'Squint left', false),
+  pose('squintR', 'lids', 'Squint right', false),
 ];
