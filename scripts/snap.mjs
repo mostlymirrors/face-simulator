@@ -44,6 +44,38 @@ const SHOTS = [
   { name: 'view-profile', steps: [['setView', 'profile']] },
   { name: 'random-human', steps: [['setView', 'threeQuarter'], ['randomize', 'human', 'snap-human-1']] },
   { name: 'random-humanoid', steps: [['setView', 'threeQuarter'], ['randomize', 'humanoid', 'snap-humanoid-1']] },
+  // Identity stress tests: every slider at its limits, plus a few deliberate caricatures.
+  { name: 'identity-all-max', steps: [['setView', 'threeQuarter'], ['setParams', { '*': 1 }]] },
+  { name: 'identity-all-min', steps: [['setView', 'threeQuarter'], ['setParams', { '*': -1 }]] },
+  { name: 'identity-all-half', steps: [['setView', 'front'], ['setParams', { '*': 0.5 }]] },
+  ...['threeQuarter', 'profile'].map((view) => ({
+    name: `identity-hooknose-${view.toLowerCase()}`,
+    steps: [
+      ['setView', view],
+      ['setParams', { noseSize: 1, noseHook: 1, noseLength: 0.6, eyeSize: -0.6, eyeSpacing: -0.7, chinJut: 1, chinSize: 0.8, earSize: 0.8, earAngle: 1, foreheadSlope: 0.8 }],
+    ],
+  })),
+  ...['front', 'profile'].map((view) => ({
+    name: `identity-fat-old-${view}`,
+    steps: [
+      ['setView', view],
+      ['setParams', { fat: 1, skinAge: 1, cheekFullness: 0.6, lipLower: 0.8, eyeSize: -0.3, skinBlush: 1, mouthWidth: 0.6 }],
+    ],
+  })),
+  {
+    name: 'identity-thin-muscle',
+    steps: [['setView', 'threeQuarter'], ['setParams', { fat: -1, muscle: 1, cheekbones: 0.8, jawWidth: 0.6, skinTone: 0.75, browThickness: 0.8 }]],
+  },
+  {
+    name: 'identity-elfin',
+    steps: [
+      ['setView', 'threeQuarter'],
+      ['setParams', { earPointiness: 1, earSize: 0.5, eyeSize: 0.8, eyeTilt: 1, jawWidth: -0.8, chinSize: -0.4, noseSize: -0.6, headScale: 0.5, neckThickness: -0.6, skinHue: 70, skinTone: 0.1 }],
+    ],
+  },
+  { name: 'identity-bighead-wide-mouth', steps: [['setView', 'front'], ['setParams', { headScale: 1, mouthWidth: 1, lipUpper: 1, lipLower: 1, eyeBulge: 1, eyeSize: 0.6, noseSize: -1 }]] },
+  // UI check: a folder opened, to see slider layout and that the face stays visible.
+  { name: 'ui-nose-folder-open', steps: [['setView', 'front'], ['setParams', { noseSize: 0.6 }]], click: 'Nose' },
   // Extra angles that catch geometry problems the required set can miss.
   { name: 'extra-below', steps: [['setView', 'below']] },
   { name: 'extra-top', steps: [['setView', 'top']] },
@@ -51,7 +83,7 @@ const SHOTS = [
 
 function selectShots() {
   let shots = SHOTS;
-  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || s.name.startsWith('view-') || s.name.startsWith('extra-'));
+  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui)-/.test(s.name));
   const only = option('only');
   if (only) {
     const needles = only.split(',');
@@ -142,7 +174,9 @@ async function main() {
           const api = window.__face;
           const missing = [];
           api.reset();
-          for (const [method, ...rest] of steps) {
+          // Views go last so the camera frames the head as it ends up, not as it started.
+          const ordered = [...steps.filter((s) => s[0] !== 'setView'), ...steps.filter((s) => s[0] === 'setView')];
+          for (const [method, ...rest] of ordered) {
             if (!api[method](...rest)) missing.push(method);
           }
           await api.settle();
@@ -152,7 +186,18 @@ async function main() {
           shot.placeholder = true;
           placeholders.add(`${shot.name} (${unsupported.join(', ')} not implemented yet)`);
         }
+        // Optional UI interaction: toggle a panel folder open for the shot, then closed again.
+        const toggle = shot.click ? page.locator('#panel .tp-fldv_t', { hasText: shot.click }).first() : null;
+        if (toggle) {
+          await toggle.click();
+          await page.waitForTimeout(400);
+          await page.evaluate(() => window.__face.settle());
+        }
         await page.screenshot({ path: path.join(outDir, viewport.name, `${shot.name}.png`) });
+        if (toggle) {
+          await toggle.click();
+          await page.waitForTimeout(400);
+        }
       }
       await context.close();
       await contactSheet(browser, viewport, shots);

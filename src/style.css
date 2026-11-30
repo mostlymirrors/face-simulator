@@ -1,7 +1,6 @@
 :root {
   color-scheme: dark;
   --bg: #1c2026;
-  --panel: rgba(28, 32, 38, 0.82);
   --text: #e6e1d8;
   --accent: #e0795c;
 }
@@ -31,41 +30,69 @@ body {
   outline: none;
 }
 
-/* Temporary Phase 1 view bar; replaced by the Tweakpane Camera folder in Phase 2. */
-#viewbar {
+/* ---- control panel (Tweakpane) ---------------------------------------------------- */
+
+#panel {
   position: fixed;
-  left: 50%;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  display: flex;
-  gap: 6px;
-  padding: 6px;
-  border-radius: 12px;
-  background: var(--panel);
-  backdrop-filter: blur(8px);
-  max-width: calc(100vw - 16px);
-}
-
-#viewbar button {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 0;
+  top: 8px;
+  right: 8px;
+  width: 320px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
+  scrollbar-width: thin;
+
+  --tp-base-background-color: rgba(30, 34, 41, 0.92);
+  --tp-base-shadow-color: rgba(0, 0, 0, 0.35);
+  --tp-button-background-color: #4a5160;
+  --tp-button-background-color-hover: #5a6272;
+  --tp-button-background-color-focus: #5a6272;
+  --tp-button-background-color-active: #6a7384;
+  --tp-button-foreground-color: #f0ece4;
+  --tp-container-background-color: rgba(255, 255, 255, 0.06);
+  --tp-container-background-color-hover: rgba(255, 255, 255, 0.1);
+  --tp-container-background-color-focus: rgba(255, 255, 255, 0.12);
+  --tp-container-background-color-active: rgba(255, 255, 255, 0.16);
+  --tp-container-foreground-color: #e6e1d8;
+  --tp-input-background-color: rgba(0, 0, 0, 0.28);
+  --tp-input-background-color-hover: rgba(0, 0, 0, 0.34);
+  --tp-input-background-color-focus: rgba(0, 0, 0, 0.4);
+  --tp-input-background-color-active: rgba(0, 0, 0, 0.46);
+  --tp-input-foreground-color: #e6e1d8;
+  --tp-label-foreground-color: #b9b3a8;
+  --tp-monitor-background-color: rgba(0, 0, 0, 0.28);
+  --tp-monitor-foreground-color: #b9b3a8;
+  --tp-groove-foreground-color: rgba(255, 255, 255, 0.1);
+  --tp-blade-value-width: 170px;
 }
 
-#viewbar button:hover {
-  background: rgba(255, 255, 255, 0.16);
+#panel .tp-sldv_k::before,
+#panel .tp-sldv_k::after {
+  background-color: var(--accent);
 }
 
-@media (max-width: 600px) {
-  #viewbar button {
-    padding: 0 8px;
-    font-size: 12px;
+/* Narrow screens: the panel becomes a bottom drawer; the camera frames the face above it. */
+@media (max-width: 700px) {
+  #panel {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 44vh;
+    border-radius: 12px 12px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    --tp-container-unit-size: 30px;
+    --tp-container-unit-spacing: 6px;
+    --tp-blade-value-width: 58%;
+  }
+
+  #panel .tp-rotv,
+  #panel .tp-lblv_l,
+  #panel .tp-fldv_t,
+  #panel .tp-btnv_t,
+  #panel input {
+    font-size: 14px;
   }
 }

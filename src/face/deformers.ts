@@ -3,7 +3,7 @@
  * canonical head, with smooth anisotropic falloff. Weights are always evaluated against
  * canonical positions, so the result does not depend on the order deformers are listed in.
  */
-import { frontSurface, surfaceAlong, type Vec3 } from './headShape';
+import { DEFAULT_SKULL, frontSurface, surfaceAlong, type SkullShape, type Vec3 } from './headShape';
 
 export interface DeformerDef {
   id: string;
@@ -24,14 +24,18 @@ export interface ResolvedDeformer {
   move: Vec3;
 }
 
-export function resolveLandmark(at: DeformerDef['at']): Vec3 {
-  return 'front' in at ? frontSurface(at.front[0], at.front[1]) : surfaceAlong(at.dir);
+export function resolveLandmark(at: DeformerDef['at'], shape: SkullShape = DEFAULT_SKULL): Vec3 {
+  return 'front' in at ? frontSurface(at.front[0], at.front[1], shape) : surfaceAlong(at.dir, shape);
 }
 
-export function resolveDeformers(defs: readonly DeformerDef[]): ResolvedDeformer[] {
+export function resolveDeformers(
+  defs: readonly DeformerDef[],
+  shape: SkullShape = DEFAULT_SKULL,
+): ResolvedDeformer[] {
   const out: ResolvedDeformer[] = [];
   for (const def of defs) {
-    const center = resolveLandmark(def.at);
+    if (def.move[0] === 0 && def.move[1] === 0 && def.move[2] === 0) continue;
+    const center = resolveLandmark(def.at, shape);
     const invSigma2: Vec3 = [
       1 / (def.sigma[0] * def.sigma[0]),
       1 / (def.sigma[1] * def.sigma[1]),

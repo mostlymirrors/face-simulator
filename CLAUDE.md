@@ -49,13 +49,16 @@ src/face/        head mesh and parts
   headShape.ts     canonical(): unit direction -> featureless skull/jaw/neck; landmark projection
   deformers.ts     Gaussian deformation fields evaluated on canonical positions
   baseShape.ts     DATA: default deformer stack, mouth / eye / ear proportions, skin palette
-  headGeometry.ts  computeHead(): topology -> positions + vertex colours + landmarks (pure math)
+  identityData.ts  DATA: what each identity slider does (MODS reshape base deformers, ADDITIVE add new ones)
+  identity.ts      resolveIdentity(values): skull proportions, final deformer stack, eye/ear/lip/skin settings
+  skinTone.ts      skin palette from tone / hue / ruddiness
+  headGeometry.ts  computeHead(): topology -> positions + vertex colours + landmarks + bounds (pure math)
   head.ts          Head class: Three.js meshes, rebuild at a given resolution
   eyes.ts, ears.ts separate part meshes anchored to landmarks
 src/expression/  (Phase 4-5) AUs and emotion recipes as data, blending, transitions, alive mode
 src/random/      rng.ts seeded RNG; (Phase 6) randomizer, archetypes as data, locks
-src/state/       (Phase 2+) parameter schema, store, clamping, URL state, presets
-src/ui/          (Phase 2+) Tweakpane panels generated from the schema, mobile sheet, hide-UI, IO
+src/state/       schema.ts (every slider as data), clamp.ts, store.ts; (later) URL state, presets
+src/ui/          pane.ts Tweakpane panels generated from the schema; (later) mobile sheet, hide-UI, IO
 src/camera/      controls.ts free-orbit camera (no pole lock), views.ts preset views as data
 src/render/      renderer, skin material, lighting; (Phase 7) presets + adaptive quality
 src/testApi.ts   window.__face automation surface used by scripts/snap.mjs
@@ -71,6 +74,20 @@ deformers are order-independent and landmarks do not depend on mesh resolution.
 The mouth is a topological cut: vertices along one front-face row are duplicated into upper and
 lower lip copies (`seam` = +1 / -1, corners = 2). Both copies sit at the same place when the mouth
 is closed. Eye sockets are concavities, not holes; eyeballs and (Phase 3) eyelids are separate.
+
+Adding an identity slider: add a `ParamDef` to `schema.ts`, then give it an effect in
+`identityData.ts` (or `identity.ts` if it drives the skull, eyes, ears, lips or skin). The panel,
+clamping and tests pick it up automatically; a test fails if a slider changes nothing.
+
+Identity values are normalised (-1..1, 0 = default face; or 0..1). Slider effects must be
+order-independent: multiplicative changes first, additive after. Topology is chosen on the
+default skull and cached per resolution, so sliders never change vertex count.
+
+Head scale grows the skull about the neck-top pivot; part meshes live in one group with the same
+transform, and landmarks are reported in unscaled head space.
+
+Sliders never move the camera. Preset views and Reset frame the head's current bounds. On screens
+narrower than 700px the panel is a bottom drawer and the camera frames the face above it.
 
 ## Conventions
 
@@ -90,8 +107,9 @@ is closed. Eye sockets are concavities, not holes; eyeballs and (Phase 3) eyelid
 ## Status
 
 - [x] Phase 1: scaffold, head mesh with mouth slit, camera, snapshot harness
-- [ ] Phase 2: identity deformers + Tweakpane panels
-- [ ] Phase 3: eyes, lids, teeth, gums, tongue, mouth interior, jaw hinge
+- [x] Phase 2: identity deformers + Tweakpane panels (50 sliders)
+- [ ] Phase 3: eyes, lids, teeth, gums, tongue, mouth interior, jaw hinge (+ lid heaviness slider,
+      eye tilt applied to the lids)
 - [ ] Phase 4: FACS Action Units, exaggeration, wrinkles
 - [ ] Phase 5: emotion layer, transitions, alive mode
 - [ ] Phase 6: randomizer, humanoid archetypes, URL sharing

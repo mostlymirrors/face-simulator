@@ -3,8 +3,8 @@
  * Phase 3 replaces the texture with an iris shader and adds gaze, lids and a cornea.
  */
 import * as THREE from 'three';
-import { EYE } from './baseShape';
 import type { HeadLandmarks } from './headGeometry';
+import type { EyeShape } from './identity';
 
 let eyeTexture: THREE.CanvasTexture | null = null;
 
@@ -34,11 +34,11 @@ function getEyeTexture(): THREE.CanvasTexture {
   return eyeTexture;
 }
 
-export function createEyes(landmarks: HeadLandmarks): THREE.Group {
+export function createEyes(landmarks: HeadLandmarks, shape: EyeShape): THREE.Group {
   const group = new THREE.Group();
   group.name = 'eyes';
   // Rotate so the sphere's +Y pole (texture top) looks out along +Z.
-  const geometry = new THREE.SphereGeometry(EYE.radius, 40, 28).rotateX(Math.PI / 2);
+  const geometry = new THREE.SphereGeometry(shape.radius, 40, 28).rotateX(Math.PI / 2);
   const material = new THREE.MeshPhysicalMaterial({
     map: getEyeTexture(),
     roughness: 0.12,

@@ -13,7 +13,8 @@ import { VIEWS, type ViewName } from './views';
 
 const FOV = 28;
 /** What the home view has to fit: the head and neck, with the ears. */
-const FRAME = { centerY: -0.38, halfHeight: 1.55, halfWidth: 1.08, margin: 1.08 };
+const DEFAULT_FRAME = { centerY: -0.38, halfHeight: 1.55, halfWidth: 1.08 };
+const FRAME_MARGIN = 1.08;
 const MIN_DISTANCE = 0.3;
 const MAX_DISTANCE = 24;
 const TAU = Math.PI * 2;
@@ -38,6 +39,7 @@ export class HeadCamera {
   private qPitch = new THREE.Quaternion();
   /** Set by gestures; cleared when a preset is applied. Used to keep the home framing on resize. */
   private userMoved = false;
+  private frameBox = { ...DEFAULT_FRAME };
   /** Vertical screen fraction to leave free at the bottom (mobile drawer). */
   bottomInset = 0;
 
@@ -56,13 +58,26 @@ export class HeadCamera {
   private homeDistance(): number {
     const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
     const usable = Math.max(0.3, 1 - this.bottomInset);
-    const byHeight = FRAME.halfHeight / (t * usable);
-    const byWidth = FRAME.halfWidth / (t * this.aspect);
-    return Math.max(byHeight, byWidth) * FRAME.margin;
+    const byHeight = this.frameBox.halfHeight / (t * usable);
+    const byWidth = this.frameBox.halfWidth / (t * this.aspect);
+    return Math.min(MAX_DISTANCE, Math.max(byHeight, byWidth) * FRAME_MARGIN);
   }
 
   private homePose(): Pose {
-    return { yaw: 0, pitch: 0, distance: this.homeDistance(), target: new THREE.Vector3(0, FRAME.centerY, 0) };
+    return { yaw: 0, pitch: 0, distance: this.homeDistance(), target: new THREE.Vector3(0, this.frameBox.centerY, 0) };
+  }
+
+  /**
+   * Tell the camera how big the head currently is. This never moves the camera by itself
+   * (sliders should not make the view jump); the next preset view / reset frames to it.
+   */
+  setFrame(bounds: { minY: number; maxY: number; halfWidth: number }): void {
+    this.frameBox = {
+      centerY: (bounds.minY + bounds.maxY) / 2,
+      halfHeight: (bounds.maxY - bounds.minY) / 2,
+      // Profile and 3/4 views need about as much room as the front view.
+      halfWidth: Math.max(bounds.halfWidth, 1.0),
+    };
   }
 
   resize(width: number, height: number): void {
@@ -71,6 +86,14 @@ export class HeadCamera {
     if (!this.userMoved) {
       this.goal.distance = this.pose.distance = this.homeDistance();
     }
+    this.apply();
+  }
+
+  /** Fraction of the screen height covered by a bottom panel; the face is framed above it. */
+  setBottomInset(inset: number): void {
+    if (Math.abs(inset - this.bottomInset) < 0.005) return;
+    this.bottomInset = inset;
+    if (!this.userMoved) this.goal.distance = this.pose.distance = this.homeDistance();
     this.apply();
   }
 

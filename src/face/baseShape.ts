@@ -39,17 +39,10 @@ export const BASE_DEFORMERS: DeformerDef[] = [
   { id: 'noseUnder', at: { front: [0, -0.51] }, sigma: [0.12, 0.04, 0.3], move: [0, 0.02, -0.04] },
   { id: 'cheekbone', at: { front: [0.5, -0.22] }, sigma: [0.2, 0.14, 0.3], move: [0.03, 0, 0.07], mirror: true },
   { id: 'cheek', at: { front: [0.42, -0.55] }, sigma: [0.22, 0.22, 0.3], move: [0.02, 0, 0.03], mirror: true },
-  { id: 'muzzle', at: { front: [0, -0.66] }, sigma: [0.3, 0.2, 0.3], move: [0, 0, 0.06] },
+  { id: 'philtrum', at: { front: [0, -0.565] }, sigma: [0.035, 0.055, 0.3], move: [0, 0, -0.014] },
+  { id: 'muzzle',at: { front: [0, -0.66] }, sigma: [0.3, 0.2, 0.3], move: [0, 0, 0.06] },
   { id: 'mentalCrease', at: { front: [0, -0.85] }, sigma: [0.2, 0.05, 0.3], move: [0, 0, -0.04] },
   { id: 'chin', at: { front: [0, -1.03] }, sigma: [0.2, 0.14, 0.3], move: [0, -0.07, 0.22] },
   { id: 'jawAngle', at: { dir: [0.75, -0.55, 0.05] }, sigma: [0.25, 0.2, 0.25], move: [0.06, -0.04, 0], mirror: true },
   { id: 'temple', at: { dir: [0.8, 0.25, 0.5] }, sigma: [0.2, 0.2, 0.25], move: [-0.03, 0, 0], mirror: true },
 ];
-
-/** Skin palette (sRGB hex). */
-export const SKIN = {
-  base: 0xd9a488,
-  lip: 0xb25a55,
-  blush: 0xcf7868,
-  mouthInside: 0x5a1f24,
-};
