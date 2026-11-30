@@ -4,11 +4,16 @@
  */
 import { Pane, type FolderApi } from 'tweakpane';
 import { VIEWS, type ViewName } from '../camera/views';
+import { BASE_EMOTIONS } from '../expression/emotions.base';
+import { NUANCED_EMOTIONS } from '../expression/emotions.nuanced';
+import { EMOTION_LIMITS, blendAfterBaseChange, type EmotionState } from '../state/emotionState';
 import { GROUPS, POSE_GROUPS } from '../state/schema';
 import type { ParamStore } from '../state/store';
 
 export interface PaneActions {
   setView(name: ViewName): void;
+  /** Called after any emotion setting changes. */
+  emotionChanged(): void;
 }
 
 export interface ControlPanel {
@@ -83,6 +88,7 @@ export function createControlPanel(
   container: HTMLElement,
   store: ParamStore,
   poseStore: ParamStore,
+  emotion: EmotionState,
   actions: PaneActions,
 ): ControlPanel {
   const pane = new Pane({ container, title: 'Face Simulator' });
@@ -92,13 +98,33 @@ export function createControlPanel(
   identity.addButton({ title: 'Reset all identity' }).on('click', () => store.reset());
 
   const expression = pane.addFolder({ title: 'Expression', expanded: true });
+
+  // Emotion presets. The AU sliders further down are offsets on top of these.
+  const emotionFolder = expression.addFolder({ title: 'Emotion', expanded: true });
+  const asOptions = (list: ReadonlyArray<{ id: string; label: string }>) =>
+    Object.fromEntries(list.map((e) => [e.label, e.id]));
+  const changed = () => actions.emotionChanged();
+  emotionFolder.addBinding(emotion, 'base', { label: 'Base emotion', options: asOptions(BASE_EMOTIONS) }).on('change', () => {
+    const blend = blendAfterBaseChange(emotion);
+    if (blend !== emotion.blend) {
+      emotion.blend = blend;
+      pane.refresh();
+    }
+    changed();
+  });
+  emotionFolder.addBinding(emotion, 'nuanced', { label: 'Nuanced', options: asOptions(NUANCED_EMOTIONS) }).on('change', changed);
+  emotionFolder.addBinding(emotion, 'intensity', { label: 'Intensity', ...EMOTION_LIMITS.intensity, step: 0.01 }).on('change', changed);
+  emotionFolder.addBinding(emotion, 'blend', { label: 'Base / nuanced', ...EMOTION_LIMITS.blend, step: 0.01 }).on('change', changed);
+  emotionFolder.addBinding(emotion, 'speed', { label: 'Transition speed', ...EMOTION_LIMITS.speed, step: 0.1 }).on('change', changed);
+  emotionFolder.addBinding(emotion, 'alive', { label: 'Alive (idle motion)' }).on('change', changed);
+
   const options = { mirror: true };
   const binder = new StoreBinder(pane, poseStore);
   binder.mirror = () => options.mirror;
   binder.addParams(expression, 'main');
   expression.addBinding(options, 'mirror', { label: 'Link left + right' });
   binder.addGroups(expression, POSE_GROUPS);
-  expression.addButton({ title: 'Reset expression' }).on('click', () => poseStore.reset());
+  expression.addButton({ title: 'Reset slider offsets' }).on('click', () => poseStore.reset());
 
   const camera = pane.addFolder({ title: 'Camera', expanded: false });
   for (const [name, preset] of Object.entries(VIEWS)) {

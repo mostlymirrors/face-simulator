@@ -190,7 +190,7 @@ export const AUS: readonly AuDef[] = [
     group: 'auLips',
     sided: true,
     fields: [
-      { at: { mouth: [1, 0] }, sigma: [0.13, 0.12, S], move: [0.06, 0.07, -0.03] },
+      { at: { mouth: [1, 0] }, sigma: [0.13, 0.12, S], move: [0.08, 0.085, -0.03] },
       { at: { mouth: [0.5, 0] }, sigma: [0.15, 0.07, S], move: [0.025, 0.012, -0.008] },
       // Carry the whole cheek along, so an exaggerated corner stretches the face instead of
       // poking out of it as a spike.
@@ -250,11 +250,12 @@ export const AUS: readonly AuDef[] = [
     sided: false,
     fields: [
       // Lips gather inwards and swell (negative vertical squeeze), cheeks draw in.
-      { at: { mouth: [0, 0] }, sigma: [0.42, 0.16, S], squeeze: [0.62, -0.3] },
+      { at: { mouth: [0, 0] }, sigma: [0.42, 0.16, S], squeeze: [0.7, -0.3] },
       { at: { mouth: [0, 0] }, sigma: [0.17, 0.11, S], move: [0, 0, 0.09] },
       { at: { mouth: [1.7, 0] }, sigma: [0.12, 0.14, S], move: [-0.03, 0, -0.025], mirror: true },
     ],
-    limit: 1.5,
+    // squeeze * limit must stay below 1, or the lips would pass through the centre line.
+    limit: 1.35,
   },
   {
     au: 20,

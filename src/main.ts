@@ -5,7 +5,11 @@ import { Head } from './face/head';
 import { createLighting } from './render/lighting';
 import { BACKGROUND, createRenderer } from './render/renderer';
 import { createPlainSkinMaterial, createSkinMaterial } from './render/skinMaterial';
+import { AliveLayer, type AliveFrame } from './expression/alive';
+import { DRIVABLE_IDS, composeValues, emotionTarget } from './expression/blend';
 import { evaluateExpression } from './expression/evaluate';
+import { ExpressionAnimator } from './expression/transition';
+import { DEFAULT_EMOTION, sanitizeEmotion, type EmotionState } from './state/emotionState';
 import { IDENTITY_PARAMS, POSE_PARAMS } from './state/schema';
 import { ParamStore } from './state/store';
 import { installTestApi } from './testApi';
@@ -48,9 +52,28 @@ poseStore.onChange(() => {
   poseDirty = true;
 });
 
-/** Evaluate the expression sliders and push the result to the head and the skin shader. */
+const emotion: EmotionState = { ...DEFAULT_EMOTION };
+const animator = new ExpressionAnimator(DRIVABLE_IDS);
+const alive = new AliveLayer('alive');
+let aliveFrame: AliveFrame | null = null;
+
+/** Re-aim the animator after an emotion setting changed. Snapshot mode skips the animation. */
+function emotionChanged(): void {
+  animator.setTarget(emotionTarget(emotion));
+  if (snapMode) animator.snap();
+  if (!emotion.alive && aliveFrame) {
+    aliveFrame = null;
+    head.group.rotation.set(0, 0, 0);
+    head.group.position.y = 0;
+  }
+  poseDirty = true;
+}
+
+/**
+ * Emotion preset (animated) + manual slider offsets + idle layer -> the head and skin shader.
+ */
 function applyExpression(): void {
-  const expression = evaluateExpression(poseStore.values);
+  const expression = evaluateExpression(composeValues(animator.current, poseStore.values, aliveFrame?.values));
   head.applyExpression(expression);
   const { age, muscle } = head.data.identity;
   skinMaterial.setWrinkles({ regions: expression.wrinkles, age, muscle });
@@ -89,6 +112,14 @@ function updateInset(): void {
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
+  if (animator.step(dt, emotion.speed)) poseDirty = true;
+  if (emotion.alive && !snapMode) {
+    aliveFrame = alive.step(dt);
+    const { pitch, yaw, roll, lift } = aliveFrame.head;
+    head.group.rotation.set(pitch, yaw, roll);
+    head.group.position.y = lift;
+    poseDirty = true;
+  }
   rebuildIfNeeded();
   if (view.update(dt)) needsRender = true;
   if (needsRender) {
@@ -99,7 +130,8 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-createControlPanel(panelElement, store, poseStore, { setView: (name) => view.setView(name) });
+const panel = createControlPanel(panelElement, store, poseStore, emotion, {
+  emotionChanged, setView: (name) => view.setView(name) });
 new ResizeObserver(updateInset).observe(panelElement);
 window.addEventListener('resize', resize);
 resize();
@@ -134,9 +166,24 @@ installTestApi({
     // Ids are unique across identity and pose, so each store just takes what it knows.
     return store.setMany(values) + poseStore.setMany(values) === Object.keys(values).length;
   },
+  setEmotion: (base, intensity, exaggeration, nuanced = 'none', blend = 1) => {
+    const next = sanitizeEmotion({ ...emotion, base, nuanced, intensity, blend, alive: false });
+    if (next.base !== base || next.nuanced !== nuanced) return false;
+    Object.assign(emotion, next);
+    poseStore.set('exaggeration', exaggeration);
+    emotionChanged();
+    animator.snap();
+    // The emotion controls are bound to this object; show what was set programmatically.
+    panel.pane.refresh();
+    return true;
+  },
   reset: () => {
     store.reset();
     poseStore.reset();
+    Object.assign(emotion, DEFAULT_EMOTION);
+    emotionChanged();
+    animator.snap();
+    panel.pane.refresh();
     return true;
   },
   focus: (part, yaw, pitch) => {
@@ -157,6 +204,18 @@ installTestApi({
     const narrow = Math.max(1, 1.25 / view.camera.aspect);
     view.focusOn(point, (part === 'eyes' ? 2.1 : part === 'face' ? 4.6 : 2.4) * s * narrow, yaw, pitch, snapMode);
     needsRender = true;
+    return true;
+  },
+  alive: (seconds, untilBlink) => {
+    emotion.alive = true;
+    const layer = new AliveLayer('snapshot');
+    let frameNow = layer.step(0);
+    for (let i = 0; i < seconds * 60; i++) frameNow = layer.step(1 / 60);
+    for (let i = 0; untilBlink && i < 1200 && (frameNow.values.blinkL ?? 0) < 0.99; i++) frameNow = layer.step(1 / 60);
+    aliveFrame = frameNow;
+    head.group.rotation.set(frameNow.head.pitch, frameNow.head.yaw, frameNow.head.roll);
+    head.group.position.y = frameNow.head.lift;
+    poseDirty = true;
     return true;
   },
   renderNow: () => {

@@ -13,6 +13,7 @@
  *
  * Exits non-zero if the page logged any error.
  */
+import { readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,6 +32,15 @@ const VIEWPORTS = [
 ];
 
 const EMOTIONS = ['happiness', 'sadness', 'anger', 'fear', 'surprise', 'disgust', 'contempt'];
+
+/** Nuanced state ids, read from the data file so new recipes are photographed automatically. */
+const NUANCED = [...readFileSync(path.join(root, 'src/expression/emotions.nuanced.ts'), 'utf8').matchAll(/\{ id: '([^']+)'/g)]
+  .map((m) => m[1])
+  .filter((id) => id !== 'none');
+
+/** Reference sheets that are only shot on desktop, to keep the phone run short. */
+const DESKTOP_ONLY = new Set(['au', 'nuanced', 'nuanced250', 'emotionx']);
+const GROUPS = ['au', 'combo', 'emotionx', 'nuanced', 'nuanced250'];
 
 /** Each shot: a name and the calls to make on window.__face (run after a reset). */
 const SHOTS = [
@@ -74,13 +84,38 @@ const SHOTS = [
     ],
   },
   { name: 'identity-bighead-wide-mouth', steps: [['setView', 'front'], ['setParams', { headScale: 1, mouthWidth: 1, lipUpper: 1, lipLower: 1, eyeBulge: 1, eyeSize: 0.6, noseSize: -1 }]] },
+  // Base emotions from other angles at 250%, where geometry is most likely to break.
+  ...EMOTIONS.flatMap((emotion) =>
+    ['threeQuarter', 'profile'].map((view) => ({
+      name: `emotionx-${emotion}-250-${view.toLowerCase()}`,
+      group: 'emotionx',
+      steps: [['setEmotion', emotion, 1, 2.5], ['setView', view]],
+    })),
+  ),
+  // Every nuanced state at 100%, and at 250%.
+  ...NUANCED.flatMap((id) => [
+    { name: `nuanced-${id}-100`, group: 'nuanced', steps: [['setEmotion', 'neutral', 1, 1, id, 1], ['focus', 'face']] },
+    { name: `nuanced-${id}-250`, group: 'nuanced250', steps: [['setEmotion', 'neutral', 1, 2.5, id, 1], ['focus', 'face']] },
+  ]),
+  // Blends, intensity, and manual offsets on top of a preset.
+  { name: 'blend-anger-smug-half', group: 'combo', steps: [['setEmotion', 'anger', 1, 1, 'smug', 0.5], ['focus', 'face']] },
+  { name: 'blend-happiness-intensity-40', group: 'combo', steps: [['setEmotion', 'happiness', 0.4, 1], ['focus', 'face']] },
+  { name: 'blend-happiness-intensity-150', group: 'combo', steps: [['setEmotion', 'happiness', 1.5, 1], ['focus', 'face']] },
+  { name: 'blend-happiness-minus-left-smile', group: 'combo', steps: [['setEmotion', 'happiness', 1, 1], ['setParams', { AU12L: -1, AU6L: -0.8, AU4R: 0.8 }], ['focus', 'face']] },
+  { name: 'blend-goblin-maniacal-250', group: 'combo', steps: [['setEmotion', 'neutral', 1, 2.5, 'maniacal-glee', 1], ['setParams', { noseSize: 0.8, noseHook: 0.7, earPointiness: 1, earSize: 0.6, skinHue: 80, jawWidth: -0.5, teethCrooked: 1, eyeSize: 0.4 }], ['setView', 'threeQuarter']] },
+  { name: 'blend-fat-old-nauseated', group: 'combo', steps: [['setEmotion', 'neutral', 1, 1.6, 'nauseated', 1], ['setParams', { fat: 0.9, skinAge: 1, mouthWidth: 0.4 }], ['setView', 'front']] },
+  // Alive mode, advanced deterministically: a few seconds in, and at the next closed blink.
+  { name: 'alive-7s-on-happiness', group: 'combo', steps: [['setEmotion', 'happiness', 0.6, 1], ['alive', 7], ['focus', 'face']] },
+  { name: 'alive-mid-blink', group: 'combo', steps: [['alive', 1, true], ['focus', 'face']] },
+  // Emotion panel open on both viewports.
+  { name: 'ui-emotion-panel', steps: [['setEmotion', 'surprise', 1, 1, 'awe', 0.5], ['setView', 'front']] },
   // Action Units: each one alone at 100% and at 250%, both sides, as a close-up of the face.
   ...[1, 2, 4, 5, 6, 7, 9, 10, 12, 14, 15, 16, 17, 18, 20, 22, 23, 24, 25, 26, 27, 28].flatMap((au) =>
     [1, 2.5].map((ex) => ({
       name: `au-${String(au).padStart(2, '0')}-${ex === 1 ? '100' : '250'}`,
       group: 'au',
-      // Sided and unsided ids are both sent; `true` = lenient, only the ones that exist apply.
-      steps: [['setParams', { [`AU${au}`]: 1, [`AU${au}L`]: 1, [`AU${au}R`]: 1, exaggeration: ex }, true], ['focus', 'face']],
+      // Sided and unsided ids are both sent; 'lenient' = only the ones that exist apply.
+      steps: [['setParams', { [`AU${au}`]: 1, [`AU${au}L`]: 1, [`AU${au}R`]: 1, exaggeration: ex }, 'lenient'], ['focus', 'face']],
     })),
   ),
   // Asymmetry and combinations, including the reference grin.
@@ -127,7 +162,7 @@ const SHOTS = [
 
 function selectShots() {
   let shots = SHOTS;
-  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui|rig|combo)-/.test(s.name));
+  if (flag('quick')) shots = shots.filter((s) => s.name === 'neutral' || /^(view|extra|identity|ui|rig|combo|emotion|blend)-/.test(s.name));
   const only = option('only');
   if (only) {
     const needles = only.split(',');
@@ -143,7 +178,7 @@ function selectViewports() {
 }
 
 async function contactSheet(browser, viewport, shots, suffix) {
-  const dense = suffix === '-au';
+  const dense = suffix === '-au' || suffix.startsWith('-nuanced');
   const columns = viewport.mobile ? 8 : dense ? 6 : 4;
   const thumb = viewport.mobile ? 206 : dense ? 320 : 480;
   const cells = shots
@@ -215,7 +250,7 @@ async function main() {
       log.push(`[${viewport.name}] info: ${JSON.stringify(info)}`);
 
       // The per-AU sheet is a desktop-only reference; everything else runs on both viewports.
-      const shots = allShots.filter((s) => !(viewport.mobile && s.group === 'au'));
+      const shots = allShots.filter((s) => !(viewport.mobile && DESKTOP_ONLY.has(s.group)));
       for (const shot of shots) {
         const unsupported = await page.evaluate(async (steps) => {
           const api = window.__face;
@@ -225,8 +260,8 @@ async function main() {
           const camera = (s) => s[0] === 'setView' || s[0] === 'focus';
           const ordered = [...steps.filter((s) => !camera(s)), ...steps.filter(camera)];
           for (const [method, ...rest] of ordered) {
-            // A trailing `true` marks a step whose ids may legitimately not all exist.
-            const lenient = rest[rest.length - 1] === true;
+            // A trailing 'lenient' marks a step whose ids may legitimately not all exist.
+            const lenient = rest[rest.length - 1] === 'lenient';
             if (!api[method](...(lenient ? rest.slice(0, -1) : rest)) && !lenient) missing.push(method);
           }
           await api.settle();
@@ -255,7 +290,7 @@ async function main() {
       await context.close();
       const general = shots.filter((s) => !s.group);
       if (general.length) await contactSheet(browser, viewport, general, '');
-      for (const group of ['au', 'combo']) {
+      for (const group of GROUPS) {
         const subset = shots.filter((s) => s.group === group);
         if (subset.length) await contactSheet(browser, viewport, subset, `-${group}`);
       }

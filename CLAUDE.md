@@ -63,9 +63,13 @@ src/face/        head mesh and parts
   ears.ts          ears as separate meshes
 src/expression/  aus.ts DATA: every FACS Action Unit (fields, rig contributions, wrinkles, soft limit)
                  evaluate.ts: slider values -> activations + RigPose + wrinkle weights (pure)
-                 (Phase 5) emotion recipes as data, blending, transitions, alive mode
+                 emotions.base.ts / emotions.nuanced.ts DATA: emotion recipes (8 base, 45 nuanced)
+                 blend.ts: recipe expansion, base/nuanced mixing, composeValues() (pure)
+                 transition.ts: ExpressionAnimator (exponential easing, frame-rate independent)
+                 alive.ts: AliveLayer (seeded blinks, saccades, micro-expressions, breathing)
 src/random/      rng.ts seeded RNG; (Phase 6) randomizer, archetypes as data, locks
-src/state/       schema.ts (every slider as data), clamp.ts, store.ts; (later) URL state, presets
+src/state/       schema.ts (every slider as data), clamp.ts, store.ts, emotionState.ts;
+                 (later) URL state, presets
 src/ui/          pane.ts Tweakpane panels generated from the schema; (later) mobile sheet, hide-UI, IO
 src/camera/      controls.ts free-orbit camera (no pole lock), views.ts preset views as data
 src/render/      renderer, lighting, skinMaterial.ts (wrinkle shader), wrinkleMaps.ts (procedural
@@ -117,6 +121,15 @@ Expression rules:
 - AU fields are written for the LEFT side and mirrored. Landmarks are symbolic (`mouth`, `eye`,
   `brow`, `nose`) so they follow identity sliders. `layer: 'upper' | 'lower'` separates the lips
   (it reuses the jaw weight as lower-lip-ness).
+- What reaches the evaluator each frame is `composeValues(animator.current, poseStore.values,
+  aliveFrame)`: the animated emotion target, plus the manual sliders as OFFSETS (AU sliders run
+  -1..1 and can cancel part of a preset), plus the idle layer. Exaggeration is a manual setting.
+- Adding an emotion: one entry in `emotions.base.ts` or `emotions.nuanced.ts`. Keys: `AU12`
+  (both sides), `AU12L` / `AU12R`, `blink`, `squint`, `jawOpen`, `gazeX`... The dropdown, tests
+  and the snapshot sheet pick it up automatically.
+- Anything that changes emotion settings in code must call `emotionChanged()` and refresh the
+  pane. Snapshot mode snaps transitions and freezes alive mode; `__face.alive(seconds, untilBlink)`
+  advances it deterministically for a screenshot.
 - Exaggeration multiplies activations. Never fix an exaggeration artefact by clamping the slider:
   either give the AU a soft `limit`, or change the field so it cannot fold: use `squeeze` instead
   of a sideways `move` wherever skin could cross a line (lips over lips, brows over the midline),
@@ -151,7 +164,7 @@ Expression rules:
 - [x] Phase 3: eyes, lids, teeth, gums, tongue, mouth interior, jaw hinge; rig channels for jaw,
       tongue, gaze, blink (Phase 4 must re-check jaw angles beyond 0.55 rad under exaggeration)
 - [x] Phase 4: FACS Action Units (22, with L/R), exaggeration to 350%, wrinkle maps, cheek bulge
-- [ ] Phase 5: emotion layer, transitions, alive mode
+- [x] Phase 5: emotion layer (8 base + 45 nuanced recipes), intensity, blend, transitions, alive mode
 - [ ] Phase 6: randomizer, humanoid archetypes, URL sharing
 - [ ] Phase 7: render polish, mobile UX, hide-UI, adaptive quality
 - [ ] Phase 8: presets, export / import, screenshot, GitHub Pages deploy

@@ -10,21 +10,27 @@ export interface TestHooks {
   renderNow(): void;
   info(): Record<string, unknown>;
   setParams?(params: Record<string, number>): boolean;
-  setEmotion?(base: string, intensity: number, exaggeration: number): boolean;
+  setEmotion?(base: string, intensity: number, exaggeration: number, nuanced?: string, blend?: number): boolean;
   randomize?(kind: 'human' | 'humanoid', seed: string): boolean;
   reset?(): boolean;
   focus?(part: string, yaw: number, pitch: number): boolean;
+  alive?(seconds: number, untilBlink: boolean): boolean;
 }
 
 export interface FaceTestApi {
   ready: true;
   setView(name: string): boolean;
   setParams(params: Record<string, number>): boolean;
-  setEmotion(base: string, intensity: number, exaggeration: number): boolean;
+  setEmotion(base: string, intensity: number, exaggeration: number, nuanced?: string, blend?: number): boolean;
   randomize(kind: 'human' | 'humanoid', seed: string): boolean;
   reset(): boolean;
   /** Close-up of 'eyes' or 'mouth' from the given angles (radians). */
   focus(part: string, yaw?: number, pitch?: number): boolean;
+  /**
+   * Alive mode is frozen during snapshots; this advances it deterministically by a number
+   * of seconds (optionally on to the next fully closed blink) and holds that frame.
+   */
+  alive(seconds: number, untilBlink?: boolean): boolean;
   /** Resolves after the current state has definitely been drawn. */
   settle(): Promise<void>;
   info(): Record<string, unknown>;
@@ -41,10 +47,12 @@ export function installTestApi(hooks: TestHooks): void {
     ready: true,
     setView: (name) => hooks.setView(name),
     setParams: (params) => hooks.setParams?.(params) ?? false,
-    setEmotion: (base, intensity, exaggeration) => hooks.setEmotion?.(base, intensity, exaggeration) ?? false,
+    setEmotion: (base, intensity, exaggeration, nuanced, blend) =>
+      hooks.setEmotion?.(base, intensity, exaggeration, nuanced, blend) ?? false,
     randomize: (kind, seed) => hooks.randomize?.(kind, seed) ?? false,
     reset: () => hooks.reset?.() ?? false,
     focus: (part, yaw = 0, pitch = 0) => hooks.focus?.(part, yaw, pitch) ?? false,
+    alive: (seconds, untilBlink = false) => hooks.alive?.(seconds, untilBlink) ?? false,
     settle: () =>
       new Promise<void>((resolve) => {
         requestAnimationFrame(() => {
